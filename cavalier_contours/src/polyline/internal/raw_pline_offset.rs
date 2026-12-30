@@ -393,14 +393,13 @@ where
 
         let turn = incoming.perp_dot(outgoing);
         let alignment = incoming.dot(outgoing);
-        let mut angle_eps = T::fuzzy_epsilon();
-        if alignment < T::zero() {
-            // At a tip of nearly zero angle the segments are parallel if their offsets agree.
-            let tip_angle_eps = self.pos_equal_eps / self.offset.abs();
-            if tip_angle_eps > angle_eps {
-                angle_eps = tip_angle_eps;
-            }
-        }
+        // A tip of nearly zero angle, such as where an arc is tangent to the next line, may turn the
+        // other way by the rounding of its vertexes.
+        let angle_eps = if alignment < T::zero() {
+            T::from(1e-3).unwrap()
+        } else {
+            T::fuzzy_epsilon()
+        };
 
         if turn * turn <= angle_eps * angle_eps * incoming_len_sq * outgoing_len_sq {
             if alignment < T::zero() {
