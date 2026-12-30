@@ -283,6 +283,90 @@ mod test_whole_loop_lost {
     }
 }
 
+/// Offsets which handle self intersects must not depend on the start of the source.
+#[test]
+fn self_intersects_from_any_start() {
+    use cavalier_contours::polyline::{
+        PlineOffsetOptions, PlineSource, PlineSourceMut, seg_midpoint,
+    };
+    const Q: f64 = 0.414_213_562_373_095;
+    for (vertexes, offset) in [
+        // a single contact with the dual offset, but the loop is near the source elsewhere
+        (&[(2.0, 6.0, -Q), (8.0, 9.0, Q), (4.0, 7.0, Q)][..], -2.0),
+        // open polylines next to a closed one
+        (
+            &[
+                (2.0, 7.0, 0.0),
+                (8.0, 1.0, 0.0),
+                (0.0, 9.0, 1.0),
+                (8.0, 1.0, 0.2),
+                (2.0, 3.0, 0.2),
+            ],
+            -0.5,
+        ),
+    ] {
+        let lengths: Vec<f64> = (0..vertexes.len())
+            .map(|start| {
+                let mut input = Polyline::new_closed();
+                for &(x, y, bulge) in vertexes.iter().cycle().skip(start).take(vertexes.len()) {
+                    input.add(x, y, bulge);
+                }
+                let options = PlineOffsetOptions {
+                    handle_self_intersects: true,
+                    ..Default::default()
+                };
+                let result: Vec<Polyline> = input.parallel_offset_opt(offset, &options);
+                for (v1, v2) in result.iter().flat_map(|pline| pline.iter_segments()) {
+                    let closest = input.closest_point(seg_midpoint(v1, v2), 1e-5).unwrap();
+                    assert!(closest.distance > offset.abs() - 1e-3);
+                }
+                result.iter().map(PlineSource::path_length).sum()
+            })
+            .collect();
+        assert!(
+            lengths.iter().all(|l| (l - lengths[0]).abs() < 1e-3),
+            "{lengths:?}"
+        );
+    }
+}
+
+#[test]
+fn self_intersects_near_narrow_neck() {
+    use cavalier_contours::polyline::{PlineOffsetOptions, PlineSource, PlineSourceMut};
+    // two closed loops connected by a neck in which both sides of the offset almost touch
+    for (slope, zero, offset_dist_eps) in [(0.009, 0.011, 1e-4), (0.0008, 0.015, 1e-5)] {
+        let mut input = Polyline::new_closed();
+        for (x, y) in [
+            (-1.0, -1.0),
+            (0.0, -1.0),
+            (0.0, -0.1),
+            (0.01, -0.1),
+            (0.01, -1.0),
+            (1.0, -1.0),
+            (1.0, 1.0),
+            (0.5, 1.0),
+            (0.5, 0.1 + slope * (0.5 - zero)),
+            (-0.01, 0.1 + slope * (-0.01 - zero)),
+            (-0.01, 1.0),
+            (-1.0, 1.0),
+        ] {
+            input.add(x, y, 0.0);
+        }
+        for offset in [0.1, -0.1] {
+            let options = PlineOffsetOptions {
+                handle_self_intersects: true,
+                pos_equal_eps: 1e-4,
+                offset_dist_eps,
+                ..Default::default()
+            };
+            let result: Vec<Polyline> = input.parallel_offset_opt(offset, &options);
+            let closed = result.iter().filter(|pline| pline.is_closed()).count();
+            assert_eq!(closed, 2, "offset {offset}: {result:?}");
+            input.invert_direction_mut();
+        }
+    }
+}
+
 mod test_loops_together {
     use super::*;
     use cavalier_contours::{
@@ -351,6 +435,36 @@ mod test_loops_together {
                 square_area(d) + small - overlap,
             );
         }
+    }
+
+    #[test]
+    fn gap_of_few_epsilons() {
+        for gap in [2.9e-5, 2e-4, 1.5e-3] {
+            // common part of the grown squares, one round corner of each cuts into it
+            let overlap = (2.0 - gap) * 7.0 - 2.0 * (1.0 - PI / 4.0);
+            check(
+                &[
+                    rectangle(0.0, 0.0, 10.0, 10.0),
+                    rectangle(10.0 + gap, 5.0, 20.0 + gap, 15.0),
+                ],
+                -1.0,
+                2.0 * (140.0 + PI) - overlap,
+            );
+        }
+    }
+
+    #[test]
+    fn gap_wider_than_epsilon_with_larger_offset_tolerance() {
+        let gap = 2.9e-5;
+        let input = [
+            rectangle(0.0, 0.0, 10.0, 10.0),
+            rectangle(10.0 + gap, 5.0, 20.0 + gap, 15.0),
+        ];
+        let result = Shape::from_plines(input).parallel_offset(-1.0, &ShapeOffsetOptions::new());
+        assert_eq!((result.ccw_plines.len(), result.cw_plines.len()), (1, 0));
+        let overlap = (2.0 - gap) * 7.0 - 2.0 * (1.0 - PI / 4.0);
+        let expected = 2.0 * (140.0 + PI) - overlap;
+        assert!((result.ccw_plines[0].polyline.area() - expected).abs() < 1e-3);
     }
 
     #[test]

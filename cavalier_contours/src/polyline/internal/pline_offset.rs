@@ -1323,18 +1323,20 @@ where
         offset,
         options,
     );
-    // A closed path touched at one point stays whole.
-    let is_whole = topology.dissection_points.is_empty()
-        || (raw_offset_polyline.is_closed() && topology.occurrences.len() == 1);
-    if is_whole {
-        if !raw_offset.invalid_segment_indexes.is_empty()
-            || !validator.point_is_valid(raw_offset_polyline.at(0).pos(), query_stack)
-        {
+    // A closed path touched at one point stays whole. The touch does not cut it, so there all of it
+    // has to be checked.
+    let has_no_contact = topology.dissection_points.is_empty();
+    if has_no_contact || (raw_offset_polyline.is_closed() && topology.occurrences.len() == 1) {
+        let view_data = PlineViewData::from_entire_pline(raw_offset_polyline);
+        let is_valid = raw_offset.invalid_segment_indexes.is_empty()
+            && validator.point_is_valid(raw_offset_polyline.at(0).pos(), query_stack)
+            && (has_no_contact || validator.slice_is_valid(&view_data, None, None, query_stack));
+        if !is_valid {
             return topology.into_slice_set(Vec::new());
         }
 
         return topology.into_slice_set(vec![OffsetSlice {
-            view_data: PlineViewData::from_entire_pline(raw_offset_polyline),
+            view_data,
             start_occurrence: None,
             end_occurrence: None,
         }]);
@@ -2072,15 +2074,39 @@ where
     (pline.vertex_count() > 1).then_some(pline)
 }
 
+/// Whether contact relations lead from one occurrence to the other, maybe through others.
+fn occurrences_are_related<T>(
+    topology: &OffsetSliceSet<T>,
+    occurrence1: OccurrenceId,
+    occurrence2: OccurrenceId,
+) -> bool {
+    let mut reached: SmallVec<[OccurrenceId; 4]> = SmallVec::new();
+    reached.push(occurrence1);
+    let mut i = 0;
+    while i < reached.len() && !reached.contains(&occurrence2) {
+        for relation in incident_relations(topology, reached[i]) {
+            let partner = relation_partner(relation, reached[i]);
+            if !reached.contains(&partner) {
+                reached.push(partner);
+            }
+        }
+        i += 1;
+    }
+    reached.contains(&occurrence2)
+}
+
 /// Longest dead end of a route relative to the loops it passes.
 const MAX_DEAD_END_RATIO: f64 = 0.05;
 
 /// Adds the loops which a route that did not close passes, if all the rest is a short dead end, such
 /// as where two segments run within the tolerance of each other. Returns whether it added any.
+///
+/// The dead end is added as an open polyline if `keep_dead_end`, otherwise it is dropped.
 fn push_loops_of_route<P, T, O>(
     raw_offset_pline: &P,
     topology: &OffsetSliceSet<T>,
     route: &[usize],
+    keep_dead_end: bool,
     pos_equal_eps: T,
     result: &mut Vec<O>,
 ) -> bool
@@ -2089,20 +2115,19 @@ where
     T: Real,
     O: PlineCreation<Num = T>,
 {
-    let node_of = |occurrence: Option<OccurrenceId>| {
-        occurrence.map(|occurrence| topology.occurrences[occurrence.0].node_id)
-    };
     let first_loop = result.len();
     // Slices since the start of the route which are in no loop yet.
     let mut pending = Vec::with_capacity(route.len());
     for &index in route {
         pending.push(index);
-        let Some(end_node) = node_of(topology.slices[index].end_occurrence) else {
+        let Some(end) = topology.slices[index].end_occurrence else {
             continue;
         };
-        let loop_start = pending
-            .iter()
-            .rposition(|&index| node_of(topology.slices[index].start_occurrence) == Some(end_node));
+        let loop_start = pending.iter().rposition(|&index| {
+            topology.slices[index]
+                .start_occurrence
+                .is_some_and(|start| occurrences_are_related(topology, end, start))
+        });
         if let Some(loop_start) = loop_start {
             result.extend(join_slices(
                 raw_offset_pline,
@@ -2118,14 +2143,17 @@ where
     let loops_length = result[first_loop..]
         .iter()
         .fold(T::zero(), |sum, pline| sum + pline.path_length());
-    let rest_length =
-        join_slices::<P, T, O>(raw_offset_pline, topology, &pending, false, pos_equal_eps)
-            .map_or(T::zero(), |pline| pline.path_length());
+    let rest: Option<O> = join_slices(raw_offset_pline, topology, &pending, false, pos_equal_eps);
+    let rest_length = (rest.as_ref()).map_or(T::zero(), PlineSource::path_length);
     let rest_is_negligible = rest_length <= loops_length * T::from(MAX_DEAD_END_RATIO).unwrap();
     if !rest_is_negligible {
         result.truncate(first_loop);
     }
-    result.len() > first_loop
+    let any_loop = result.len() > first_loop;
+    if any_loop && keep_dead_end {
+        result.extend(rest);
+    }
+    any_loop
 }
 
 /// Routes all validated dissected slices into output components using their contact occurrences.
@@ -2220,7 +2248,8 @@ where
         }
 
         // The route may have gone past the point where it could close. Then the loops it passed are
-        // the result and the rest is a dead end.
+        // the result and the rest is a dead end. A source which intersects itself may give open
+        // polylines, so there the rest is a result too.
         let passed_loops = is_closed
             && !close_component
             && options.coincident_segment_behavior == CoincidentSegmentBehavior::Preserve
@@ -2228,6 +2257,7 @@ where
                 raw_offset_pline,
                 topology,
                 &route,
+                options.handle_self_intersects,
                 pos_equal_eps,
                 &mut result,
             );
