@@ -686,17 +686,21 @@ where
         }
     }
 
-    /// Same as `line_seg_closest_point`, but that takes segments shorter than 1e-4 for a point.
-    fn closest_point_on_chord(&self, point: Vector2<T>) -> Vector2<T> {
+    /// Whether `point` is within the tolerance of the chord.
+    ///
+    /// The closest point is not computed, on a long segment it is less precise than the tolerance.
+    fn chord_contains(&self, point: Vector2<T>) -> bool {
         let (start, end) = (self.v1.pos(), self.v2.pos());
         let chord = end - start;
         let position = (point - start).dot(chord);
+        let tolerance_squared = self.tolerance * self.tolerance;
         if position <= T::zero() {
-            start
+            dist_squared(point, start) < tolerance_squared
         } else if position >= chord.length_squared() {
-            end
+            dist_squared(point, end) < tolerance_squared
         } else {
-            start + chord.scale(position / chord.length_squared())
+            let distance = (point - start).perp_dot(chord) / chord.length();
+            distance * distance < tolerance_squared
         }
     }
 
@@ -705,7 +709,7 @@ where
         let is_near =
             |other: Vector2<T>| dist_squared(point, other) < self.tolerance * self.tolerance;
         match &self.arc {
-            None => is_near(self.closest_point_on_chord(point)),
+            None => self.chord_contains(point),
             Some((_, geometry)) => {
                 is_near(self.v1.pos())
                     || is_near(self.v2.pos())
@@ -755,7 +759,12 @@ where
     /// Points where the lines or circles the segments lie on intersect. If they miss each other then
     /// the point where they are nearest is returned.
     fn curve_intersects(&self, other: &Self) -> [Option<Vector2<T>>; 2] {
-        let origin = self.v1.pos();
+        // Near the arc if there is one, the ends of a line may be far from the intersects.
+        let origin = if self.arc.is_some() {
+            self.v1.pos()
+        } else {
+            other.v1.pos()
+        };
         let (a1, b1, c1) = self.curve(origin);
         let (a2, b2, c2) = other.curve(origin);
 
@@ -890,7 +899,7 @@ where
     for point in v.curve_intersects(&u).into_iter().flatten() {
         let is_at_end = |&end: &Vector2<T>| {
             end.fuzzy_eq_eps(point, T::two() * contact_reach(pos_equal_eps))
-                || run_together(end, point)
+                || (v.contains(end) && u.contains(end) && run_together(end, point))
         };
         if v.contains(point) && u.contains(point) && !points[..end_count].iter().any(is_at_end) {
             count = add(&mut points, point);

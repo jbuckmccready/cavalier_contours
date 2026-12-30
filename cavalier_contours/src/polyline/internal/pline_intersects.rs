@@ -684,6 +684,118 @@ where
     visitor.finish()
 }
 
+/// Drops overlaps which lie inside a longer overlap of the same segment of `pline`, whose index is
+/// given by `segment`, and sorts the rest along `pline`. Of overlaps with the same ends all are kept
+/// if `keep_equal`, otherwise one.
+fn drop_nested_overlaps<P, T>(
+    pline: &P,
+    overlaps: &mut Vec<PlineOverlappingIntersect<T>>,
+    segment: impl Fn(&PlineOverlappingIntersect<T>) -> usize,
+    keep_equal: bool,
+) where
+    P: PlineSource<Num = T> + ?Sized,
+    T: Real,
+{
+    if overlaps.len() < 2 {
+        return;
+    }
+
+    // Segment index, start and end of each overlap.
+    let mut spans: Vec<_> = overlaps
+        .iter()
+        .map(|o| {
+            let index = segment(o);
+            let (start, end) = (pline.at(index), pline.at(pline.next_wrapping_index(index)));
+            let order1 = seg_point_order(start, end, o.point1);
+            let order2 = seg_point_order(start, end, o.point2);
+            if order1 < order2 {
+                (index, order1, order2, *o)
+            } else {
+                (index, order2, order1, *o)
+            }
+        })
+        .collect();
+    spans.sort_unstable_by(|a, b| {
+        (a.0.cmp(&b.0))
+            .then_with(|| a.1.total_cmp(&b.1))
+            .then_with(|| b.2.total_cmp(&a.2))
+            .then_with(|| a.3.start_index1.cmp(&b.3.start_index1))
+            .then_with(|| a.3.start_index2.cmp(&b.3.start_index2))
+    });
+
+    let mut kept: Vec<(usize, T, T, PlineOverlappingIntersect<T>)> =
+        Vec::with_capacity(spans.len());
+    // Whether the middle of the first span lies in the other one.
+    let is_inside = |a: &(usize, T, T, _), b: &(usize, T, T, _)| {
+        let middle = (a.1 + a.2) / T::two();
+        a.0 == b.0 && b.1 < middle && middle < b.2 && !(keep_equal && a.1 == b.1 && a.2 == b.2)
+    };
+    for span in spans {
+        let mut is_nested = false;
+        while let Some(last) = kept.last() {
+            if last.2 - last.1 >= span.2 - span.1 {
+                is_nested = is_inside(&span, last);
+                break;
+            }
+            if !is_inside(last, &span) {
+                break;
+            }
+            kept.pop();
+        }
+        if !is_nested {
+            kept.push(span);
+        }
+    }
+    overlaps.clear();
+    overlaps.extend(kept.into_iter().map(|(.., overlap)| overlap));
+}
+
+/// Whether `point` lies strictly between the ends of an overlap along the segment `index`.
+fn is_between<S, T>(pline: &S, index: usize, overlap: [Vector2<T>; 2], point: Vector2<T>) -> bool
+where
+    S: PlineSource<Num = T> + ?Sized,
+    T: Real,
+{
+    let (start, end) = (pline.at(index), pline.at(pline.next_wrapping_index(index)));
+    let [order1, order2] = overlap.map(|p| seg_point_order(start, end, p));
+    let order = seg_point_order(start, end, point);
+    (order1 < order && order < order2) || (order2 < order && order < order1)
+}
+
+/// Returns a test whether a contact lies inside an overlap of either polyline, not at its end.
+///
+/// There the polylines leave each other so slowly that they still cross behind the corner at which
+/// the overlap ends. The overlap and its end already tell all about such a place.
+fn overlap_interior_test<'a, P, O, T>(
+    pline1: &'a P,
+    pline2: &'a O,
+    overlaps: &'a [PlineOverlappingIntersect<T>],
+) -> impl Fn(&PlineBasicIntersect<T>) -> bool + 'a
+where
+    P: PlineSource<Num = T> + ?Sized,
+    O: PlineSource<Num = T> + ?Sized,
+    T: Real,
+{
+    debug_assert!(overlaps.is_sorted_by_key(|o| o.start_index2));
+    let mut by_index1: Vec<&PlineOverlappingIntersect<T>> = overlaps.iter().collect();
+    by_index1.sort_unstable_by_key(|o| o.start_index1);
+
+    move |intr| {
+        let (i1, i2) = (intr.start_index1, intr.start_index2);
+        let first = overlaps.partition_point(|o| o.start_index2 < i2);
+        let on_pline2 = overlaps[first..]
+            .iter()
+            .take_while(|o| o.start_index2 == i2)
+            .any(|o| is_between(pline2, i2, [o.point1, o.point2], intr.point));
+        let first = by_index1.partition_point(|o| o.start_index1 < i1);
+        on_pline2
+            || by_index1[first..]
+                .iter()
+                .take_while(|o| o.start_index1 == i1)
+                .any(|o| is_between(pline1, i1, [o.point1, o.point2], intr.point))
+    }
+}
+
 /// Find all contacts between two closed polylines for a boolean operation.
 ///
 /// Same as [`find_intersects`] but the segments are compared by `pline_seg_contact`, so segments
@@ -745,31 +857,28 @@ where
         pline_seg_contact,
     );
 
-    // A segment of pline2 hardly longer than the epsilon may overlap both segments of pline1 which
-    // meet at a corner. Only one of them counts, otherwise it would be passed twice.
-    if overlapping_intersects.len() > 1 {
-        overlapping_intersects.sort_unstable_by_key(|o| (o.start_index2, o.start_index1));
-        let mut i = 0;
-        while i < overlapping_intersects.len() {
-            let o = overlapping_intersects[i];
-            let is_repeated = overlapping_intersects[..i]
-                .iter()
-                .rev()
-                .take_while(|p| p.start_index2 == o.start_index2)
-                .any(|p| p.point1 == o.point1 && p.point2 == o.point2);
-            if is_repeated {
-                overlapping_intersects.remove(i);
-            } else {
-                i += 1;
-            }
-        }
-    }
+    // Near a sharp corner one segment may overlap both segments of the other polyline which meet
+    // there. Only the longer overlap counts, otherwise that part would be passed twice. If pline2
+    // goes along the same part of pline1 there and back then it is a spike and both count, because
+    // overlapping slices follow pline2.
+    drop_nested_overlaps(
+        pline1,
+        &mut overlapping_intersects,
+        |o| o.start_index1,
+        true,
+    );
+    drop_nested_overlaps(
+        pline2,
+        &mut overlapping_intersects,
+        |o| o.start_index2,
+        false,
+    );
 
     // The ends of overlaps are found also by the segments which follow.
     if !overlapping_intersects.is_empty() {
-        // adding zero makes negative zero equal to zero
-        let key = |p: &Vector2<T>| (p.x + T::zero(), p.y + T::zero());
-        let compare = |a: &Vector2<T>, b: &Vector2<T>| {
+        let compare_points = |a: &Vector2<T>, b: &Vector2<T>| {
+            // adding zero makes negative zero equal to zero
+            let key = |p: &Vector2<T>| (p.x + T::zero(), p.y + T::zero());
             let ((ax, ay), (bx, by)) = (key(a), key(b));
             ax.total_cmp(&bx).then_with(|| ay.total_cmp(&by))
         };
@@ -777,14 +886,15 @@ where
         for overlap in &overlapping_intersects {
             overlap_ends.extend([overlap.point1, overlap.point2]);
         }
-        overlap_ends.sort_unstable_by(compare);
+        overlap_ends.sort_unstable_by(compare_points);
         let is_overlap_end = |point: &Vector2<T>| {
             overlap_ends
-                .binary_search_by(|end| compare(end, point))
+                .binary_search_by(|end| compare_points(end, point))
                 .is_ok()
         };
+        let is_in_overlap = overlap_interior_test(pline1, pline2, &overlapping_intersects);
         basic_intersects.retain(|intr| {
-            if is_overlap_end(&intr.point) {
+            if is_overlap_end(&intr.point) || is_in_overlap(intr) {
                 return false;
             }
             // If short segments of pline2 lead from the end of an overlap to this vertex and all of
@@ -1142,7 +1252,8 @@ where
     });
 
     // An overlap which returns to its start is a loop only if it goes all the way round both
-    // polylines. Otherwise it goes along a sharp corner, or a whole sliver, there and back.
+    // polylines, except for the tips of sharp corners. Otherwise it goes along a corner, or a whole
+    // sliver, there and back, or one of the polylines goes on from there round another area.
     let is_whole_loop = || {
         let dist = |p1: Vector2<T>, p2: Vector2<T>| (p2 - p1).length();
         let overlap = (intersects.iter()).fold(T::zero(), |sum, i| sum + dist(i.point1, i.point2));
@@ -1150,17 +1261,36 @@ where
             T::two() * overlap
                 > segments.fold(T::zero(), |sum, (a, b)| sum + dist(a.pos(), b.pos()))
         };
-        covers(&mut pline1.iter_segments()) && covers(&mut pline2.iter_segments())
+        let area_difference = pline1.area().abs() - pline2.area().abs();
+        covers(&mut pline1.iter_segments())
+            && covers(&mut pline2.iter_segments())
+            && area_difference.abs() <= contact_reach(pos_equal_eps) * pline2.path_length()
+    };
+
+    // Two overlaps which meet at a point follow each other only if pline2 does not leave that point
+    // between them, as it does at a sharp corner which reaches farther than the one of pline1.
+    let follows = |previous: &PlineOverlappingIntersect<T>, next: &PlineOverlappingIntersect<T>| {
+        if !next.point1.fuzzy_eq_eps(previous.point2, pos_equal_eps) {
+            return false;
+        }
+        let mut index = previous.start_index2;
+        while index != next.start_index2 {
+            index = pline2.next_wrapping_index(index);
+            if !ends_meet(pline2.at(index).pos(), next.point1, pos_equal_eps) {
+                return false;
+            }
+        }
+        true
     };
 
     let mut start_intr = &intersects[0];
     let mut end_intr = None;
-    let mut current_end_point = start_intr.point2;
+    let mut previous_intr = start_intr;
 
     // skip first intr (already processed by setting start_intr)
     for intr in intersects.iter().skip(1) {
         // check if intr start point connects with end_intr end point
-        if intr.point1.fuzzy_eq_eps(current_end_point, pos_equal_eps)
+        if follows(previous_intr, intr)
             && (!intr.point2.fuzzy_eq_eps(start_intr.point1, pos_equal_eps) || is_whole_loop())
         {
             end_intr = Some(intr);
@@ -1173,7 +1303,7 @@ where
             end_intr = None;
         }
 
-        current_end_point = intr.point2;
+        previous_intr = intr;
     }
 
     // cap off final slice and add to result
@@ -1182,28 +1312,27 @@ where
 
     if result.len() > 1 {
         // check if last overlapping slice connects with first
-        let last_slice_end = result.last().unwrap().view_data.end_point;
-        let first_slice_begin = result[0].view_data.updated_start.pos();
         let last_slice_begin = result.last().unwrap().view_data.updated_start.pos();
         let first_slice_end = result[0].view_data.end_point;
-        if last_slice_end.fuzzy_eq_eps(first_slice_begin, pos_equal_eps)
-            && (!first_slice_end.fuzzy_eq_eps(last_slice_begin, pos_equal_eps) || is_whole_loop())
+        let is_closed = first_slice_end.fuzzy_eq_eps(last_slice_begin, pos_equal_eps);
+        if follows(&intersects[intersects.len() - 1], &intersects[0])
+            && (!is_closed || is_whole_loop())
         {
             // they do connect, join them together by updating the first slice and removing the last
             let last_slice = result.pop().unwrap();
             let first_slice = &mut result[0];
+            let (last_start, first_start) =
+                (last_slice.start_indexes.1, first_slice.start_indexes.1);
+            first_slice.view_data.end_index_offset += if last_start == first_start {
+                // starts farther on the same segment, so it goes all the way round
+                pline2.vertex_count()
+            } else {
+                pline2.fwd_wrapping_dist(last_start, first_start)
+            };
             first_slice.start_indexes = last_slice.start_indexes;
+            first_slice.view_data.start_index = last_start;
             first_slice.view_data.updated_start = last_slice.view_data.updated_start;
-            first_slice.view_data.end_index_offset += last_slice.view_data.end_index_offset;
-
-            if last_slice
-                .view_data
-                .end_point
-                .fuzzy_eq_eps(pline2.at(0).pos(), pos_equal_eps)
-            {
-                // add one to offset to capture pline2[0] vertex (it is at point of connection)
-                first_slice.view_data.end_index_offset += 1;
-            }
+            first_slice.is_loop = is_closed;
         }
     }
 

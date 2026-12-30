@@ -6,8 +6,8 @@
 use crate::polyline::{
     BooleanOp, BooleanPlineSlice, BooleanResult, BooleanResultInfo, BooleanResultPline,
     FindIntersectsOptions, PlineBasicIntersect, PlineBooleanOptions, PlineCreation, PlineSource,
-    PlineViewData, contact_reach, seg_closest_point, seg_distance_is_greater_than, seg_midpoint,
-    seg_point_order, seg_split_at_point,
+    PlineVertex, PlineViewData, contact_reach, seg_closest_point, seg_distance_is_greater_than,
+    seg_midpoint, seg_point_order, seg_split_at_point,
 };
 use std::collections::BTreeMap;
 
@@ -190,7 +190,12 @@ where
     for (&i, intr_list) in &mut intersects_lookup {
         let (start, end) = (pline.at(i), pline.at(pline.next_wrapping_index(i)));
         let order = |intr: &SlicePoint<T>| seg_point_order(start, end, intr.pos);
-        intr_list.sort_unstable_by(|intr1, intr2| order(intr1).total_cmp(&order(intr2)));
+        // where one overlapping slice ends and the next one starts, the start has to come last
+        intr_list.sort_unstable_by(|intr1, intr2| {
+            (order(intr1).total_cmp(&order(intr2))).then_with(|| {
+                (intr1.is_start_of_overlapping_slice).cmp(&intr2.is_start_of_overlapping_slice)
+            })
+        });
     }
 
     intersects_lookup
@@ -201,8 +206,12 @@ where
 /// The point must be farther from `other` than contacts are found, nearer the answer would depend on
 /// rounding errors. `path` must not cross `other`, so all other points give the same answer. If the
 /// whole path runs along `other` then its farthest point (of those tried) is returned.
+///
+/// `path` is a slice of `source`. Its ends were moved to the contacts and that changes also the
+/// shape of the segments there, so the points are taken from `source`.
 fn point_apart_from<P, R, T>(
-    path: &P,
+    source: &P,
+    path: &PlineViewData<T>,
     other: &R,
     other_aabb_index: &StaticAABB2DIndex<T>,
     pos_equal_eps: T,
@@ -213,16 +222,47 @@ where
     T: Real,
 {
     let tolerance = contact_reach(pos_equal_eps);
+    // The ends of the path were moved to contacts, so the segments there may lead around a corner of
+    // `other`. If there is any longer segment then only that one tells where the path lies.
+    let min_length = T::from(4.0).unwrap() * tolerance;
+    let is_long = |v1: PlineVertex<T>, v2: PlineVertex<T>| {
+        dist_squared(v1.pos(), v2.pos()) > min_length * min_length
+    };
+    let view = path.view(source);
+    let any_long = view.iter_segments().any(|(v1, v2)| is_long(v1, v2));
+    // Part of the source segment between the points nearest to the moved ends.
+    let source_part = |index: usize, v1: PlineVertex<T>, v2: PlineVertex<T>| {
+        let (start, end) = (
+            source.at(index),
+            source.at(source.next_wrapping_index(index)),
+        );
+        let nearest = |v: PlineVertex<T>| seg_closest_point(start, end, v.pos(), pos_equal_eps);
+        let (point1, point2) = (nearest(v1), nearest(v2));
+        if seg_point_order(start, end, point1) >= seg_point_order(start, end, point2) {
+            return (v1, v2);
+        }
+        let from_point1 = seg_split_at_point(start, end, point1, pos_equal_eps).split_vertex;
+        let part = seg_split_at_point(from_point1, end, point2, pos_equal_eps);
+        (part.updated_start, part.split_vertex)
+    };
     let candidates = || {
-        path.iter_segments().flat_map(|(v1, v2)| {
-            let middle = seg_midpoint(v1, v2);
-            let halves = seg_split_at_point(v1, v2, middle, pos_equal_eps);
-            [
-                middle,
-                seg_midpoint(halves.updated_start, halves.split_vertex),
-                seg_midpoint(halves.split_vertex, v2),
-            ]
-        })
+        view.iter_segments()
+            .enumerate()
+            .filter(|&(_, (v1, v2))| !any_long || is_long(v1, v2))
+            .flat_map(|(i, (v1, v2))| {
+                let (v1, v2) = if i == 0 || i == path.end_index_offset {
+                    source_part(source.fwd_wrapping_index(path.start_index, i), v1, v2)
+                } else {
+                    (v1, v2)
+                };
+                let middle = seg_midpoint(v1, v2);
+                let halves = seg_split_at_point(v1, v2, middle, pos_equal_eps);
+                [
+                    middle,
+                    seg_midpoint(halves.updated_start, halves.split_vertex),
+                    seg_midpoint(halves.split_vertex, v2),
+                ]
+            })
     };
     let is_apart = |&point: &Vector2<T>| {
         let mut is_apart_from_seg = |i: usize| {
@@ -260,7 +300,7 @@ where
                 .max_by(|(dist1, _), (dist2, _)| dist1.total_cmp(dist2))
                 .map(|(_, point)| point)
         })
-        .unwrap_or_else(|| path.at(0).pos())
+        .unwrap_or_else(|| path.updated_start.pos())
 }
 
 /// Slice the given pline at all of its intersects for boolean operations.
@@ -329,7 +369,8 @@ pub fn slice_at_intersects<P, R, T, F>(
 
                 if let Some(s) = opl
                     && point_on_slice_pred(point_apart_from(
-                        &s.view(pline),
+                        pline,
+                        &s,
                         other_pline,
                         &other_aabb_index,
                         pos_equal_eps,
@@ -392,7 +433,8 @@ pub fn slice_at_intersects<P, R, T, F>(
                 );
 
                 if point_on_slice_pred(point_apart_from(
-                    &slice.view(pline),
+                    pline,
+                    &slice.view_data,
                     other_pline,
                     &other_aabb_index,
                     pos_equal_eps,
@@ -613,9 +655,15 @@ impl StitchSelector for OrAndStitchSelector {
             || (current_slice_idx >= self.starts.pline1_overlapping
                 && current_slice_idx < self.starts.pline2_overlapping);
 
-        let first_available = || Some(available_idx[0]);
-
         let available = || available_idx.iter().copied();
+
+        // All slices to stitch follow the direction of pline2. If pline1 has the other direction then
+        // its overlapping slices lead back.
+        let overlapping = || {
+            available()
+                .find(|&i| i >= self.starts.pline2_overlapping)
+                .or_else(|| Some(available_idx[0]))
+        };
 
         if is_pline1_idx {
             // attempt to stitch to non-overlapping pline2 slice
@@ -623,8 +671,8 @@ impl StitchSelector for OrAndStitchSelector {
                 .find(|&i| i >= self.starts.pline2 && i < self.starts.pline1_overlapping)
                 // attempt to stitch to non-overlapping pline1 slice
                 .or_else(|| available().find(|&i| i < self.starts.pline2))
-                // just use first available
-                .or_else(first_available)
+                // only overlapping slices are left
+                .or_else(overlapping)
         } else {
             // attempt to stitch to non-overlapping pline1 slice
             available()
@@ -634,8 +682,8 @@ impl StitchSelector for OrAndStitchSelector {
                     available()
                         .find(|&i| i >= self.starts.pline2 && i < self.starts.pline1_overlapping)
                 })
-                // just use first available
-                .or_else(first_available)
+                // only overlapping slices are left
+                .or_else(overlapping)
         }
     }
 }

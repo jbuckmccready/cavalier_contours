@@ -855,9 +855,20 @@ mod test_touching {
     /// Checks the areas of all operations given the area of the intersection, for all starts and
     /// directions of both polylines.
     fn check(pline1: &Polyline, pline2: &Polyline, and_area: f64, pos_equal_eps: f64) {
-        let (area1, area2) = (pline1.area().abs(), pline2.area().abs());
         // a boundary may move by the epsilon
-        let tolerance = 1e-6 + 2.0 * pos_equal_eps * (pline1.path_length() + pline2.path_length());
+        check_near(pline1, pline2, and_area, pos_equal_eps, 2.0 * pos_equal_eps);
+    }
+
+    /// Same as `check`, but the boundaries may be up to `distance` from the expected ones.
+    fn check_near(
+        pline1: &Polyline,
+        pline2: &Polyline,
+        and_area: f64,
+        pos_equal_eps: f64,
+        distance: f64,
+    ) {
+        let (area1, area2) = (pline1.area().abs(), pline2.area().abs());
+        let tolerance = 1e-6 + distance * (pline1.path_length() + pline2.path_length());
         let set1 = ModifiedPlineSet::new(pline1, true, true);
         let set2 = ModifiedPlineSet::new(pline2, true, true);
         set1.accept_closure(&mut |pline1, state1| {
@@ -929,6 +940,196 @@ mod test_touching {
                 }
             }
         }
+    }
+
+    #[test]
+    fn same_shape_shifted_by_few_epsilons() {
+        // every corner is near a corner of the other polyline
+        let square = [
+            (0.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 10.0, 0.0),
+            (0.0, 10.0, 0.0),
+        ];
+        let circle = [
+            (0.0, 2.0, 0.414_213_562_373_095),
+            (-3.0, -1.0, 0.414_213_562_373_095),
+            (0.0, -4.0, 0.414_213_562_373_095),
+            (3.0, -1.0, 0.414_213_562_373_095),
+        ];
+        // very sharp corners
+        let sliver = [(5.0, 5.0, 0.0), (-2.0, 0.0, 0.0), (-5.0, -3.0, 0.0)];
+        let sliver_with_arcs = [
+            (-1.0, -1.0, 0.2),
+            (5.0, 5.0, 0.0),
+            (1.0, -6.0, 0.414_213_562_373_095),
+            (0.0, -5.0, 0.414_213_562_373_095),
+        ];
+        let shifts = [0.0, 0.4, 1.7, 2.9, 4.3, -2.6];
+        for (shape, neighbour) in [
+            (&square[..], Some(10.0)),
+            (&circle, None),
+            (&sliver, None),
+            (&sliver_with_arcs, None),
+        ] {
+            let shifted = |dx: f64, dy: f64| {
+                let mut pline = Polyline::new_closed();
+                for &(x, y, bulge) in shape {
+                    pline.add(x + dx, y + dy, bulge);
+                }
+                pline
+            };
+            let pline = shifted(0.0, 0.0);
+            for eps in [1e-2, 1e-5] {
+                for (x, y) in shifts
+                    .iter()
+                    .flat_map(|x| shifts.map(|y| (x * eps, y * eps)))
+                {
+                    // the expected area is that of shapes which are not shifted
+                    let check_shifted = |x: f64, y: f64, and_area: f64| {
+                        check_near(&pline, &shifted(x, y), and_area, eps, 5.0 * eps);
+                    };
+                    check_shifted(x, y, pline.area().abs());
+                    if let Some(width) = neighbour {
+                        check_shifted(width + x, y, 0.0);
+                        check_shifted(width + x, width + y, 0.0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn edge_overlapping_more_edges() {
+        // the bottom edge of the rectangle overlaps two or three edges of the other polyline
+        let rectangle = pline_closed![
+            (0.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 4.0, 0.0),
+            (0.0, 4.0, 0.0)
+        ];
+        let notch = pline_closed![
+            (0.0, 0.0, 0.0),
+            (2.0, 0.0, 0.0),
+            (2.0, 1.0, 0.0),
+            (4.0, 1.0, 0.0),
+            (4.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 4.0, 0.0),
+            (0.0, 4.0, 0.0)
+        ];
+        let tab_and_notch = pline_closed![
+            (0.0, 0.0, 0.0),
+            (2.0, 0.0, 0.0),
+            (2.0, -1.0, 0.0),
+            (4.0, -1.0, 0.0),
+            (4.0, 0.0, 0.0),
+            (7.0, 0.0, 0.0),
+            (7.0, 1.0, 0.0),
+            (8.0, 1.0, 0.0),
+            (8.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 4.0, 0.0),
+            (0.0, 4.0, 0.0)
+        ];
+        for (other, and_area) in [(&notch, 38.0), (&tab_and_notch, 39.0)] {
+            for eps in [1e-3, 1e-5] {
+                check(&rectangle, other, and_area, eps);
+                check(other, &rectangle, and_area, eps);
+            }
+        }
+    }
+
+    #[test]
+    fn edges_few_epsilons_apart() {
+        for (pline1, pline2, and_area, eps) in [
+            // the lines are near-parallel and the contact must not depend on their order;
+            // a slice begins next to an overlap
+            (
+                pline_closed![
+                    (2.0, 1.0, 0.0),
+                    (2.0, 2.0, 0.0),
+                    (1.0, 2.0, 0.0),
+                    (1.0, 1.0, 0.0),
+                    (0.0, 1.0, 0.0),
+                    (0.0, 5.0, 0.0),
+                    (6.0, 5.0, 0.0),
+                    (6.0, 1.0, 0.0)
+                ],
+                pline_closed![
+                    (4.0, -0.008, 0.0),
+                    (2.0028, 0.0, 0.0),
+                    (1.9988, 1.0033, 0.0),
+                    (0.0028, 0.9971, 0.0),
+                    (0.0033, 0.0, 0.0),
+                    (-0.0029, 3.0028, 0.0),
+                    (4.0, 2.9988, 0.0)
+                ],
+                7.002818,
+                0.001,
+            ),
+            (
+                pline_closed![
+                    (6.0, 1.0, 0.0),
+                    (6.0, 2.0, 0.0),
+                    (7.0, 2.0, 0.0),
+                    (7.0, 4.0, 0.0),
+                    (1.0, 4.0, 0.0),
+                    (1.0, 2.0, 0.0),
+                    (5.0, 2.0, 0.0),
+                    (5.0, 1.0, 0.0)
+                ],
+                pline_closed![
+                    (6.0, 1.0, 0.0),
+                    (6.0, 3.0, 0.0),
+                    (2.000007, 3.00005, 0.0),
+                    (2.000007, 1.0, 0.0),
+                    (5.0, 1.000033, 0.0),
+                    (5.0, 2.0, 0.0),
+                    (5.999971, 2.0, 0.0)
+                ],
+                4.000107,
+                1e-05,
+            ),
+        ] {
+            check_near(&pline1, &pline2, and_area, eps, 3.0 * eps);
+            check_near(&pline2, &pline1, and_area, eps, 3.0 * eps);
+        }
+    }
+
+    #[test]
+    fn corner_near_corner_with_large_epsilon() {
+        // the ends of a slice move by more than the tolerance of its validation
+        let square = |x: f64, y: f64| {
+            pline_closed![
+                (x, y, 0.0),
+                (x + 100.0, y, 0.0),
+                (x + 100.0, y + 100.0, 0.0),
+                (x, y + 100.0, 0.0)
+            ]
+        };
+        check_near(
+            &square(0.0, 0.0),
+            &square(99.71, -0.29),
+            0.29 * 99.71,
+            0.1,
+            0.3,
+        );
+    }
+
+    #[test]
+    fn line_much_longer_than_arc_in_f32() {
+        let mut rectangle = Polyline::<f32>::new_closed();
+        for (x, y) in [(-1e4, 0.5), (1e4, 0.5), (1e4, 2.0), (-1e4, 2.0)] {
+            rectangle.add(x, y, 0.0);
+        }
+        let mut circle = Polyline::<f32>::new_closed();
+        circle.add(1.0, 0.0, 1.0);
+        circle.add(-1.0, 0.0, 1.0);
+        let result = rectangle.boolean(&circle, BooleanOp::And);
+        assert_eq!(result.pos_plines.len(), 1);
+        let expected = std::f32::consts::FRAC_PI_3 - 3.0_f32.sqrt() / 4.0;
+        assert!((result.pos_plines[0].pline.area() - expected).abs() < 1e-3);
     }
 
     #[test]

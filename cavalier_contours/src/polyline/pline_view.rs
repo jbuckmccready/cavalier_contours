@@ -613,9 +613,9 @@ where
     const VALIDATION_EPS: f64 = 1e-5;
 
     /// Epsilon value to be used by [`PlineViewData::validate_for_source`] when testing if positions
-    /// are fuzzy equal. Points found with a position epsilon of `1e-3` may be a few times that far
-    /// from the segment.
-    const VALIDATION_POINT_ON_SEG_EPS: f64 = 1e-2;
+    /// are fuzzy equal. Points found with a position epsilon of `1e-2` may be a few times that far
+    /// from the segment. It is scaled by the length of segments longer than one.
+    const VALIDATION_POINT_ON_SEG_EPS: f64 = 5e-2;
 
     /// Checks that this slice's properties are valid for the source polyline provided.
     ///
@@ -640,9 +640,11 @@ where
         let validation_eps = T::from(Self::VALIDATION_EPS).unwrap();
 
         let point_is_on_segment = |seg_index, point: Vector2<T>| {
-            let on_seg_eps = T::from(Self::VALIDATION_POINT_ON_SEG_EPS).unwrap();
             let v1 = source.at(seg_index);
             let v2 = source.at(source.next_wrapping_index(seg_index));
+            // large polylines may be used with a large epsilon
+            let on_seg_eps = T::from(Self::VALIDATION_POINT_ON_SEG_EPS).unwrap()
+                * num_traits::real::Real::max((v2.pos() - v1.pos()).length(), T::one());
             if point.fuzzy_eq_eps(v1.pos(), on_seg_eps) || point.fuzzy_eq_eps(v2.pos(), on_seg_eps)
             {
                 return true;
@@ -665,10 +667,12 @@ where
             };
         }
 
-        // end point should never lie directly on top of end index segment start
-        if self
-            .end_point
-            .fuzzy_eq_eps(source.at(end_index).pos(), validation_eps)
+        // end point should never lie directly on top of end index segment start, unless a selection
+        // on a single segment starts slightly before the segment
+        if self.end_index_offset != 0
+            && self
+                .end_point
+                .fuzzy_eq_eps(source.at(end_index).pos(), validation_eps)
         {
             return ViewDataValidation::EndPointOnFinalOffsetVertex {
                 end_point: self.end_point,
