@@ -745,6 +745,26 @@ where
         pline_seg_contact,
     );
 
+    // A segment of pline2 hardly longer than the epsilon may overlap both segments of pline1 which
+    // meet at a corner. Only one of them counts, otherwise it would be passed twice.
+    if overlapping_intersects.len() > 1 {
+        overlapping_intersects.sort_unstable_by_key(|o| (o.start_index2, o.start_index1));
+        let mut i = 0;
+        while i < overlapping_intersects.len() {
+            let o = overlapping_intersects[i];
+            let is_repeated = overlapping_intersects[..i]
+                .iter()
+                .rev()
+                .take_while(|p| p.start_index2 == o.start_index2)
+                .any(|p| p.point1 == o.point1 && p.point2 == o.point2);
+            if is_repeated {
+                overlapping_intersects.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
     // The ends of overlaps are found also by the segments which follow.
     if !overlapping_intersects.is_empty() {
         // adding zero makes negative zero equal to zero
@@ -758,10 +778,32 @@ where
             overlap_ends.extend([overlap.point1, overlap.point2]);
         }
         overlap_ends.sort_unstable_by(compare);
-        basic_intersects.retain(|intr| {
+        let is_overlap_end = |point: &Vector2<T>| {
             overlap_ends
-                .binary_search_by(|end| compare(end, &intr.point))
-                .is_err()
+                .binary_search_by(|end| compare(end, point))
+                .is_ok()
+        };
+        basic_intersects.retain(|intr| {
+            if is_overlap_end(&intr.point) {
+                return false;
+            }
+            // If short segments of pline2 lead from the end of an overlap to this vertex and all of
+            // them are at one vertex of pline1 then it is still the same contact.
+            let corner = pline1.at(intr.start_index1).pos();
+            let mut i = intr.start_index2;
+            if intr.point != pline2.at(i).pos() || !ends_meet(corner, intr.point, eps) {
+                return true;
+            }
+            loop {
+                i = pline2.prev_wrapping_index(i);
+                let previous = pline2.at(i).pos();
+                if i == intr.start_index2 || !ends_meet(corner, previous, eps) {
+                    return true;
+                }
+                if is_overlap_end(&previous) {
+                    return false;
+                }
+            }
         });
     }
     PlineIntersectsCollection::new(basic_intersects, overlapping_intersects)
@@ -1099,15 +1141,16 @@ where
         })
     });
 
-    // An overlap which returns to its start is a loop only if it goes all the way round. Otherwise
-    // it goes along a sharp corner there and back.
+    // An overlap which returns to its start is a loop only if it goes all the way round both
+    // polylines. Otherwise it goes along a sharp corner, or a whole sliver, there and back.
     let is_whole_loop = || {
         let dist = |p1: Vector2<T>, p2: Vector2<T>| (p2 - p1).length();
         let overlap = (intersects.iter()).fold(T::zero(), |sum, i| sum + dist(i.point1, i.point2));
-        let total = pline2
-            .iter_segments()
-            .fold(T::zero(), |sum, (u1, u2)| sum + dist(u1.pos(), u2.pos()));
-        T::two() * overlap > total
+        let covers = |segments: &mut dyn Iterator<Item = (PlineVertex<T>, PlineVertex<T>)>| {
+            T::two() * overlap
+                > segments.fold(T::zero(), |sum, (a, b)| sum + dist(a.pos(), b.pos()))
+        };
+        covers(&mut pline1.iter_segments()) && covers(&mut pline2.iter_segments())
     };
 
     let mut start_intr = &intersects[0];
@@ -1141,7 +1184,11 @@ where
         // check if last overlapping slice connects with first
         let last_slice_end = result.last().unwrap().view_data.end_point;
         let first_slice_begin = result[0].view_data.updated_start.pos();
-        if last_slice_end.fuzzy_eq_eps(first_slice_begin, pos_equal_eps) {
+        let last_slice_begin = result.last().unwrap().view_data.updated_start.pos();
+        let first_slice_end = result[0].view_data.end_point;
+        if last_slice_end.fuzzy_eq_eps(first_slice_begin, pos_equal_eps)
+            && (!first_slice_end.fuzzy_eq_eps(last_slice_begin, pos_equal_eps) || is_whole_loop())
+        {
             // they do connect, join them together by updating the first slice and removing the last
             let last_slice = result.pop().unwrap();
             let first_slice = &mut result[0];

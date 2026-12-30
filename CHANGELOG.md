@@ -11,8 +11,8 @@ All notable changes to the cavalier_contours crate will be documented in this fi
 - Fixed parallel offsets losing the whole loop if an arc between two corners is offset by its radius,
   or if the polyline has a tip of zero angle, such as where an arc is tangent to the next line.
 - Fixed boolean operations returning a wrong result if the polylines touch or nearly touch: an edge
-  within `pos_equal_eps` of a parallel edge or of a shallow arc, a corner near an edge, or an
-  intersect near the end of an arc (#84).
+  within `pos_equal_eps` of a parallel edge or of a shallow arc, a corner near an edge, an intersect
+  near the end of an arc, or an edge of a few `pos_equal_eps` next to a shared vertex (#84).
 
 ## 0.9.0 - 2026-08-19
 

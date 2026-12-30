@@ -903,6 +903,35 @@ mod test_touching {
     }
 
     #[test]
+    fn short_edge_at_shared_vertex() {
+        // a vertex a few epsilons from a vertex which both polylines share
+        for eps in [1e-3, 1e-4, 1e-5] {
+            for length in [1.1 * eps, 1.6 * eps, 2.5 * eps, 4.0 * eps] {
+                for side in [0.0, 0.3 * length, -0.3 * length] {
+                    let square = pline_closed![
+                        (0.0, 0.0, 0.0),
+                        (length, side, 0.0),
+                        (10.0, 0.0, 0.0),
+                        (10.0, 10.0, 0.0),
+                        (0.0, 10.0, 0.0)
+                    ];
+                    let rectangle = |x1: f64, y1: f64, x2: f64, y2: f64| {
+                        pline_closed![(x1, y1, 0.0), (x2, y1, 0.0), (x2, y2, 0.0), (x1, y2, 0.0)]
+                    };
+                    check(&square, &rectangle(0.0, 0.0, 5.0, 4.0), 20.0, eps);
+                    check(&square, &rectangle(0.0, 0.0, 10.0, 4.0), 40.0, eps);
+                    check(&square, &rectangle(0.0, -4.0, 5.0, 0.0), 0.0, eps);
+                    check(&square, &rectangle(-5.0, 0.0, 0.0, 4.0), 0.0, eps);
+                    check(&square, &rectangle(-5.0, -4.0, 0.0, 0.0), 0.0, eps);
+                    let triangle =
+                        pline_closed![(0.0, 0.0, 0.0), (6.0, -3.0, 0.0), (6.0, 3.0, 0.0)];
+                    check(&square, &triangle, 9.0, eps);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn corner_near_edge() {
         let pline1 = pline_closed![
             (80.311994, -49.950977, 0.0),

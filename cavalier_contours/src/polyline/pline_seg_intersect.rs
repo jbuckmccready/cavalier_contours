@@ -4,7 +4,7 @@ use crate::core::{
     math::Vector2,
     math::{
         CircleCircleIntr, LineCircleIntr, LineLineIntr, circle_circle_intr, dist_squared,
-        line_circle_intr, line_line_intr, line_seg_closest_point, midpoint, point_from_parametric,
+        line_circle_intr, line_line_intr, midpoint, point_from_parametric,
     },
     traits::Real,
 };
@@ -686,12 +686,26 @@ where
         }
     }
 
+    /// Same as `line_seg_closest_point`, but that takes segments shorter than 1e-4 for a point.
+    fn closest_point_on_chord(&self, point: Vector2<T>) -> Vector2<T> {
+        let (start, end) = (self.v1.pos(), self.v2.pos());
+        let chord = end - start;
+        let position = (point - start).dot(chord);
+        if position <= T::zero() {
+            start
+        } else if position >= chord.length_squared() {
+            end
+        } else {
+            start + chord.scale(position / chord.length_squared())
+        }
+    }
+
     /// Whether `point` is within the tolerance of the segment.
     fn contains(&self, point: Vector2<T>) -> bool {
         let is_near =
             |other: Vector2<T>| dist_squared(point, other) < self.tolerance * self.tolerance;
         match &self.arc {
-            None => is_near(line_seg_closest_point(self.v1.pos(), self.v2.pos(), point)),
+            None => is_near(self.closest_point_on_chord(point)),
             Some((_, geometry)) => {
                 is_near(self.v1.pos())
                     || is_near(self.v2.pos())
@@ -826,6 +840,21 @@ where
 {
     let v = ContactSeg::new(v1, v2, pos_equal_eps);
     let u = ContactSeg::new(u1, u2, pos_equal_eps);
+
+    // A segment so short that both its ends are at one end of the other segment touches it there as
+    // a single point, unless it really runs along it. The segment which follows reports the point.
+    let is_at = |p: Vector2<T>| {
+        ends_meet(p, u1.pos(), pos_equal_eps) && ends_meet(p, u2.pos(), pos_equal_eps)
+    };
+    if is_at(v1.pos()) || is_at(v2.pos()) {
+        // The order grows by twice the length in the direction of the segment, and it does not grow
+        // behind its ends.
+        let progress = seg_point_order(v1, v2, u2.pos()) - seg_point_order(v1, v2, u1.pos());
+        let runs_along = progress.abs() > (u2.pos() - u1.pos()).length();
+        if !(runs_along && v.contains(u1.pos()) && v.contains(u2.pos())) {
+            return PlineSegIntr::NoIntersect;
+        }
+    }
 
     // At most four segment ends and two intersects.
     let mut points = [Vector2::zero(); 6];
