@@ -50,7 +50,18 @@ where
 {
     #[inline]
     fn tangent_at(&self, point: Vector2<T>) -> Vector2<T> {
-        let tangent = (point - self.center).perp();
+        self.forward(point - self.center)
+    }
+
+    /// Unit tangent at the angle, usable also if the arc was offset to a point.
+    fn unit_tangent_at_angle(&self, angle: T) -> Vector2<T> {
+        let (sin, cos) = angle.sin_cos();
+        self.forward(Vector2::new(cos, sin))
+    }
+
+    #[inline]
+    fn forward(&self, radial: Vector2<T>) -> Vector2<T> {
+        let tangent = radial.perp();
         if self.sweep < T::zero() {
             -tangent
         } else {
@@ -354,11 +365,22 @@ where
         next: &RawOffsetSeg<T>,
         shared_source_vertex: Vector2<T>,
     ) -> Option<JoinBoundary<T>> {
-        let incoming = current.end_tangent();
-        let outgoing = next.start_tangent();
+        let position_eps_sq = self.pos_equal_eps * self.pos_equal_eps;
+        let mut incoming = current.end_tangent();
+        let mut outgoing = next.start_tangent();
+        // An arc offset by its radius is a point, but it still has the directions of its source.
+        if incoming.length_squared() <= position_eps_sq
+            && let RawOffsetSeg::Arc(arc) = current
+        {
+            incoming = arc.unit_tangent_at_angle(arc.start_angle + arc.sweep);
+        }
+        if outgoing.length_squared() <= position_eps_sq
+            && let RawOffsetSeg::Arc(arc) = next
+        {
+            outgoing = arc.unit_tangent_at_angle(arc.start_angle);
+        }
         let incoming_len_sq = incoming.length_squared();
         let outgoing_len_sq = outgoing.length_squared();
-        let position_eps_sq = self.pos_equal_eps * self.pos_equal_eps;
 
         // Invalid degenerate gap: a zero-length tangent has no usable direction.
         if incoming_len_sq <= position_eps_sq || outgoing_len_sq <= position_eps_sq {
@@ -371,7 +393,14 @@ where
 
         let turn = incoming.perp_dot(outgoing);
         let alignment = incoming.dot(outgoing);
-        let angle_eps = T::fuzzy_epsilon();
+        let mut angle_eps = T::fuzzy_epsilon();
+        if alignment < T::zero() {
+            // At a tip of nearly zero angle the segments are parallel if their offsets agree.
+            let tip_angle_eps = self.pos_equal_eps / self.offset.abs();
+            if tip_angle_eps > angle_eps {
+                angle_eps = tip_angle_eps;
+            }
+        }
 
         if turn * turn <= angle_eps * angle_eps * incoming_len_sq * outgoing_len_sq {
             if alignment < T::zero() {
@@ -979,7 +1008,8 @@ where
                     end,
                     center: arc_center,
                     radius: radius_after_offset,
-                    start_angle: angle(arc_center, start),
+                    // not from start, which may be on top of the center
+                    start_angle: angle(arc_center, v1.pos()),
                     sweep: angle_from_bulge(v1.bulge),
                 })
             }

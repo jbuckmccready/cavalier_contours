@@ -87,3 +87,103 @@ mod test_specific {
         }
     );
 }
+
+mod test_whole_loop_lost {
+    use super::*;
+    use cavalier_contours::{
+        pline_closed,
+        polyline::{PlineOffsetOptions, PlineSource, PlineSourceMut, PlineVertex},
+    };
+    use std::f64::consts::PI;
+
+    /// Checks area of the offset for all starts, for both directions and rotated shapes.
+    fn check(input: &Polyline, offset: f64, expected: f64) {
+        for angle in [0.0, 0.7, 2.0, 4.5] {
+            for start in 0..input.vertex_count() {
+                let (sin, cos) = f64::sin_cos(angle);
+                let mut ccw = Polyline::new_closed();
+                for v in (input.iter_vertexes().cycle())
+                    .skip(start)
+                    .take(input.vertex_count())
+                {
+                    let (x, y) = (v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+                    ccw.add_vertex(PlineVertex::new(x, y, v.bulge));
+                }
+                let mut cw = ccw.clone();
+                cw.invert_direction_mut();
+                for eps in [1e-3, 1e-4, 1e-5] {
+                    let state = format!("angle: {angle}, start: {start}, eps: {eps}");
+                    let shape = Shape::from_plines([ccw.clone()]).parallel_offset(
+                        offset,
+                        &ShapeOffsetOptions {
+                            pos_equal_eps: eps,
+                            offset_dist_eps: eps,
+                            slice_join_eps: eps,
+                        },
+                    );
+                    assert_eq!(shape.ccw_plines.len(), 1, "{state}");
+                    let area = shape.ccw_plines[0].polyline.area();
+                    assert!((area - expected).abs() < 1e-3, "{area}, {state}");
+
+                    for (pline, offset) in [(&ccw, offset), (&cw, -offset)] {
+                        let options = PlineOffsetOptions {
+                            pos_equal_eps: eps,
+                            offset_dist_eps: eps,
+                            ..Default::default()
+                        };
+                        let result = pline.parallel_offset_opt(offset, &options);
+                        assert_eq!(result.len(), 1, "{state}");
+                        let area = result[0].area().abs();
+                        assert!((area - expected).abs() < 1e-3, "{area}, {state}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arc_offset_to_point_between_sharp_corners() {
+        // rounded as if read from a file, so the offset radius is only nearly zero
+        let round = |value: f64| (value * 1e6).round() / 1e6;
+        for depth in [0.1, 0.25, 0.36, 0.5, 0.6, 0.77, 0.9_f64] {
+            // circle of radius 1 with its center this deep inside of the edge at x = 10
+            let half_chord = (1.0 - depth * depth).sqrt();
+            let bulge = round((depth.acos() / 4.0).tan());
+            let (y1, y2) = (round(5.0 - half_chord), round(5.0 + half_chord));
+            let square = |middle: f64, bulge: f64| {
+                pline_closed![
+                    (0.0, 0.0, 0.0),
+                    (10.0, 0.0, 0.0),
+                    (10.0, y1, bulge),
+                    (middle, 5.0, bulge),
+                    (10.0, y2, 0.0),
+                    (10.0, 10.0, 0.0),
+                    (0.0, 10.0, 0.0)
+                ]
+            };
+            // area between the rounds of both corners, up to the center of the circle
+            let room =
+                2.0 * half_chord * (1.0 - depth) - (PI / 2.0 - depth * half_chord - depth.asin());
+            // The circle sticks out of the edge, or it is cut out of the edge from outside.
+            check(&square(11.0 - depth, bulge), 1.0, 64.0 + room);
+            check(&square(9.0 + depth, -bulge), -1.0, 140.0 + PI - room);
+        }
+    }
+
+    #[test]
+    fn tips_of_zero_angle() {
+        // tab whose sides end by arcs tangent to its top edge
+        let tab = pline_closed![
+            (0.0, 0.0, -0.414214),
+            (1.0, -1.0, 0.0),
+            (1.0, -5.0, 0.0),
+            (3.0, -5.0, 0.0),
+            (3.0, -1.0, -0.414214),
+            (4.0, 0.0, 0.0)
+        ];
+        for offset in [0.5, 1.0] {
+            let expected = 12.0 - PI / 2.0 + (14.0 + PI) * offset + PI * offset * offset;
+            check(&tab, -offset, expected);
+        }
+    }
+}
