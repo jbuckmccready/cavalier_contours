@@ -9,7 +9,7 @@ use crate::{
     },
     polyline::{
         FindIntersectsOptions, PlineBasicIntersect, PlineOffsetOptions, PlineOrientation,
-        PlineSource, PlineSourceMut, PlineViewData, Polyline,
+        PlineSource, PlineSourceMut, PlineViewData, Polyline, contact_reach,
         internal::{
             pline_intersects::find_contacts,
             pline_offset::{max_offset_eps, point_valid_for_offset},
@@ -17,10 +17,6 @@ use crate::{
         seg_midpoint,
     },
 };
-
-/// Where to look for the side of the parent on which a slice lies, as a fraction of the way from the
-/// parent to the slice.
-const NEAR_PARENT_RATIO: f64 = 1e-3;
 
 /// An offset polyline with spatial indexing and parent loop tracking.
 ///
@@ -606,8 +602,6 @@ where
             let Some(foot) = parent.polyline.closest_point(midpoint, pos_equal_eps) else {
                 return false;
             };
-            let near_parent = foot.seg_point
-                + (midpoint - foot.seg_point).scale(T::from(NEAR_PARENT_RATIO).unwrap());
 
             // loop through input polylines and check if slice is too close (skipping parent
             // polyline since it's never too close)
@@ -616,14 +610,14 @@ where
             {
                 let input_loop = self.get_input_loop(input_loop_idx);
 
-                if input_loop.is_near(foot.seg_point, pos_equal_eps, query_stack) {
+                if input_loop.is_near(foot.seg_point, contact_reach(pos_equal_eps), query_stack) {
                     // The polylines touch here, so the parent does not tell on which side of the
                     // other one the slice should be. The filled area does.
                     if self.is_filled(midpoint) == (offset < T::zero()) {
                         return false;
                     }
                 } else if input_loop.winding_number(midpoint)
-                    != input_loop.winding_number(near_parent)
+                    != input_loop.winding_number(foot.seg_point)
                 {
                     return false;
                 }
