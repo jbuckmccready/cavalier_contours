@@ -18,6 +18,8 @@ All notable changes to the cavalier_contours crate will be documented in this fi
 - Fixed boolean operations returning a wrong result if the polylines touch or nearly touch: an edge
   within `pos_equal_eps` of a parallel edge or of a shallow arc, a corner near an edge, an intersect
   near the end of an arc, or an edge of a few `pos_equal_eps` next to a shared vertex (#84).
+- Fixed `line_line_intr` finding or missing an overlap of near-parallel segments depending on the order
+  or direction of the segments.
 
 ## 0.9.0 - 2026-08-19
 
