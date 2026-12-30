@@ -610,8 +610,9 @@ where
     const VALIDATION_EPS: f64 = 1e-5;
 
     /// Epsilon value to be used by [`PlineViewData::validate_for_source`] when testing if positions
-    /// are fuzzy equal.
-    const VALIDATION_POINT_ON_SEG_EPS: f64 = 1e-3;
+    /// are fuzzy equal. Points found with a position epsilon of `1e-3` may be a few times that far
+    /// from the segment.
+    const VALIDATION_POINT_ON_SEG_EPS: f64 = 1e-2;
 
     /// Checks that this slice's properties are valid for the source polyline provided.
     ///

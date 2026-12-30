@@ -201,6 +201,17 @@ where
     numerator.scale(T::one() / (T::four() * bulge.abs()))
 }
 
+/// Value which orders points lying on the segment from its start to its end.
+///
+/// The distance from the start alone hardly changes near the end of a half circle, so there it is
+/// not enough to order points which lie on the segment only approximately.
+pub(crate) fn seg_point_order<T>(v1: PlineVertex<T>, v2: PlineVertex<T>, point: Vector2<T>) -> T
+where
+    T: Real,
+{
+    (point - v1.pos()).length() - (point - v2.pos()).length()
+}
+
 /// Find the closest point on a polyline segment defined by `v1` to `v2` to `point` given.
 /// If there are multiple closest points then one is chosen (which is chosen is not defined).
 ///

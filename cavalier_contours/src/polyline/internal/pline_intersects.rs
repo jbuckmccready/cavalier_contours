@@ -6,19 +6,24 @@
 use crate::{
     core::{
         Control,
-        math::{Vector2, dist_squared},
+        math::Vector2,
         traits::{ControlFlow, Real},
     },
     polyline::{
         FindIntersectsOptions, PlineBasicIntersect, PlineIntersect, PlineIntersectFilterItem,
         PlineIntersectVisitContext, PlineIntersectVisitor, PlineIntersectsCollection,
-        PlineOverlappingIntersect, PlineSegIntr, PlineSource, PlineView, PlineViewData,
-        TwoPlinesIntersectFilterItem, TwoPlinesIntersectVisitor, pline_seg_intr,
-        seg_fast_approx_bounding_box, seg_split_at_point, seg_tangent_vector,
+        PlineOverlappingIntersect, PlineSegIntr, PlineSource, PlineVertex, PlineView,
+        PlineViewData, TwoPlinesIntersectFilterItem, TwoPlinesIntersectVisitor, contact_reach,
+        ends_meet, pline_seg_contact, pline_seg_intr, seg_fast_approx_bounding_box,
+        seg_point_order, seg_split_at_point, seg_tangent_vector,
     },
 };
 use static_aabb2d_index as aabb_index;
 use static_aabb2d_index::StaticAABB2DIndex;
+
+/// Finds the intersects of two polyline segments, see [`pline_seg_intr`].
+type SegIntrFn<T> =
+    fn(PlineVertex<T>, PlineVertex<T>, PlineVertex<T>, PlineVertex<T>, T) -> PlineSegIntr<T>;
 
 /// Visits all local self intersects of the polyline. Local self intersects are defined as between
 /// two polyline segments that share a vertex.
@@ -384,6 +389,33 @@ pub fn visit_intersects<P, O, T, C, V>(
     V: TwoPlinesIntersectVisitor<T, C>,
     C: ControlFlow,
 {
+    visit_intersects_with(
+        pline1,
+        pline2,
+        visitor,
+        options,
+        options.pos_equal_eps,
+        pline_seg_intr,
+    );
+}
+
+/// Same as [`visit_intersects`] with the function given to find the intersects of two segments.
+///
+/// The function is called for segments whose bounding boxes are at most `reach` apart.
+fn visit_intersects_with<P, O, T, C, V>(
+    pline1: &P,
+    pline2: &O,
+    visitor: &mut V,
+    options: &FindIntersectsOptions<T>,
+    reach: T,
+    seg_intr: SegIntrFn<T>,
+) where
+    P: PlineSource<Num = T> + ?Sized,
+    O: PlineSource<Num = T> + ?Sized,
+    T: Real,
+    V: TwoPlinesIntersectVisitor<T, C>,
+    C: ControlFlow,
+{
     if pline1.vertex_count() < 2 || pline2.vertex_count() < 2 {
         return;
     }
@@ -426,7 +458,7 @@ pub fn visit_intersects<P, O, T, C, V>(
 
             if visitor
                 .visit(
-                    pline_seg_intr(
+                    seg_intr(
                         pline1_context.v1,
                         pline1_context.v2,
                         pline2_context.v1,
@@ -447,10 +479,10 @@ pub fn visit_intersects<P, O, T, C, V>(
         let bb = seg_fast_approx_bounding_box(pline2_context.v1, pline2_context.v2);
 
         pline1_aabb_index.visit_query_with_stack(
-            bb.min_x - options.pos_equal_eps,
-            bb.min_y - options.pos_equal_eps,
-            bb.max_x + options.pos_equal_eps,
-            bb.max_y + options.pos_equal_eps,
+            bb.min_x - reach,
+            bb.min_y - reach,
+            bb.max_x + reach,
+            bb.max_y + reach,
             &mut query_visitor,
             &mut query_stack,
         );
@@ -650,6 +682,89 @@ where
     );
     visit_intersects(pline1, pline2, &mut visitor, options);
     visitor.finish()
+}
+
+/// Find all contacts between two closed polylines for a boolean operation.
+///
+/// Same as [`find_intersects`] but the segments are compared by `pline_seg_contact`, so segments
+/// which touch or run together within `pos_equal_eps` are always recognized as such.
+pub fn find_contacts<P, O, T>(
+    pline1: &P,
+    pline2: &O,
+    options: &FindIntersectsOptions<T>,
+) -> PlineIntersectsCollection<T>
+where
+    P: PlineSource<Num = T> + ?Sized,
+    O: PlineSource<Num = T> + ?Sized,
+    T: Real,
+{
+    if pline1.vertex_count() < 2 || pline2.vertex_count() < 2 {
+        return PlineIntersectsCollection::new_empty();
+    }
+
+    let eps = options.pos_equal_eps;
+    let mut basic_intersects = Vec::new();
+    let mut overlapping_intersects = Vec::new();
+    let mut visitor = |contact: PlineSegIntr<T>,
+                       pline1_context: &PlineIntersectVisitContext<T>,
+                       pline2_context: &PlineIntersectVisitContext<T>| {
+        let i1 = pline1_context.vertex_index;
+        let i2 = pline2_context.vertex_index;
+        let mut add = |point: Vector2<T>| {
+            // A contact at the end of a segment is found again at the start of the next one.
+            let is_end2 = point == pline2_context.v2.pos();
+            let is_end1 = point == pline1_context.v2.pos()
+                || (point == pline2_context.v1.pos()
+                    && ends_meet(pline1_context.v2.pos(), point, eps));
+            if !is_end1 && !is_end2 {
+                basic_intersects.push(PlineBasicIntersect::new(i1, i2, point));
+            }
+        };
+        match contact {
+            PlineSegIntr::NoIntersect => {}
+            PlineSegIntr::TangentIntersect { point } | PlineSegIntr::OneIntersect { point } => {
+                add(point);
+            }
+            PlineSegIntr::TwoIntersects { point1, point2 } => {
+                add(point1);
+                add(point2);
+            }
+            PlineSegIntr::OverlappingLines { point1, point2 }
+            | PlineSegIntr::OverlappingArcs { point1, point2 } => {
+                overlapping_intersects.push(PlineOverlappingIntersect::new(i1, i2, point1, point2));
+            }
+        }
+        aabb_index::Control::<()>::Continue
+    };
+    visit_intersects_with(
+        pline1,
+        pline2,
+        &mut visitor,
+        options,
+        contact_reach(eps),
+        pline_seg_contact,
+    );
+
+    // The ends of overlaps are found also by the segments which follow.
+    if !overlapping_intersects.is_empty() {
+        // adding zero makes negative zero equal to zero
+        let key = |p: &Vector2<T>| (p.x + T::zero(), p.y + T::zero());
+        let compare = |a: &Vector2<T>, b: &Vector2<T>| {
+            let ((ax, ay), (bx, by)) = (key(a), key(b));
+            ax.total_cmp(&bx).then_with(|| ay.total_cmp(&by))
+        };
+        let mut overlap_ends = Vec::with_capacity(2 * overlapping_intersects.len());
+        for overlap in &overlapping_intersects {
+            overlap_ends.extend([overlap.point1, overlap.point2]);
+        }
+        overlap_ends.sort_unstable_by(compare);
+        basic_intersects.retain(|intr| {
+            overlap_ends
+                .binary_search_by(|end| compare(end, &intr.point))
+                .is_err()
+        });
+    }
+    PlineIntersectsCollection::new(basic_intersects, overlapping_intersects)
 }
 
 /// Finds intersections accepted by `filter`.
@@ -960,14 +1075,16 @@ where
         return result;
     }
 
+    let order = |index: usize, point: Vector2<T>| {
+        let next_index = pline2.next_wrapping_index(index);
+        seg_point_order(pline2.at(index), pline2.at(next_index), point)
+    };
+
     debug_assert!(
         intersects
             .iter()
             .all(|intr: &PlineOverlappingIntersect<T>| {
-                let start = pline2.at(intr.start_index2).pos();
-                let dist1 = dist_squared(start, intr.point1);
-                let dist2 = dist_squared(start, intr.point2);
-                dist1 <= dist2
+                order(intr.start_index2, intr.point1) <= order(intr.start_index2, intr.point2)
             }),
         "intersect point1 and point2 expected to be sorted according to pline2 direction!"
     );
@@ -976,13 +1093,22 @@ where
     // are already sorted with point1 closer to start of the pline2 segment than point2)
     intersects.sort_unstable_by(|intr_a, intr_b| {
         intr_a.start_index2.cmp(&intr_b.start_index2).then_with(|| {
-            // equal start_index2 so sort by distance from start
-            let start = pline2.at(intr_a.start_index2).pos();
-            let dist1 = dist_squared(start, intr_a.point1);
-            let dist2 = dist_squared(start, intr_b.point1);
-            dist1.total_cmp(&dist2)
+            // equal start_index2 so sort along the segment
+            order(intr_a.start_index2, intr_a.point1)
+                .total_cmp(&order(intr_b.start_index2, intr_b.point1))
         })
     });
+
+    // An overlap which returns to its start is a loop only if it goes all the way round. Otherwise
+    // it goes along a sharp corner there and back.
+    let is_whole_loop = || {
+        let dist = |p1: Vector2<T>, p2: Vector2<T>| (p2 - p1).length();
+        let overlap = (intersects.iter()).fold(T::zero(), |sum, i| sum + dist(i.point1, i.point2));
+        let total = pline2
+            .iter_segments()
+            .fold(T::zero(), |sum, (u1, u2)| sum + dist(u1.pos(), u2.pos()));
+        T::two() * overlap > total
+    };
 
     let mut start_intr = &intersects[0];
     let mut end_intr = None;
@@ -991,7 +1117,9 @@ where
     // skip first intr (already processed by setting start_intr)
     for intr in intersects.iter().skip(1) {
         // check if intr start point connects with end_intr end point
-        if intr.point1.fuzzy_eq_eps(current_end_point, pos_equal_eps) {
+        if intr.point1.fuzzy_eq_eps(current_end_point, pos_equal_eps)
+            && (!intr.point2.fuzzy_eq_eps(start_intr.point1, pos_equal_eps) || is_whole_loop())
+        {
             end_intr = Some(intr);
         } else {
             // intr does not join with previous intr, cap off slice and add to result
