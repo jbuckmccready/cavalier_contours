@@ -13,6 +13,8 @@ All notable changes to the cavalier_contours crate will be documented in this fi
 - Fixed parallel offsets losing loops if the offset is comparable to `pos_equal_eps`, if it is
   slightly over the radius of an arc, or if the polyline has many short lines in place of an arc. The
   tolerances are limited to 5 % of the offset distance.
+- Fixed `Shape` offsets keeping parts of loops which lie deep inside of another loop, and wrong
+  results where the offset loops touch.
 - Fixed boolean operations returning a wrong result if the polylines touch or nearly touch: an edge
   within `pos_equal_eps` of a parallel edge or of a shallow arc, a corner near an edge, an intersect
   near the end of an arc, or an edge of a few `pos_equal_eps` next to a shared vertex (#84).

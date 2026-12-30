@@ -4,15 +4,23 @@ use static_aabb2d_index::{StaticAABB2DIndex, StaticAABB2DIndexBuilder};
 
 use crate::{
     core::{
-        math::{Vector2, dist_squared},
+        math::{Vector2, dist_squared, min_max},
         traits::Real,
     },
     polyline::{
         FindIntersectsOptions, PlineBasicIntersect, PlineOffsetOptions, PlineOrientation,
         PlineSource, PlineSourceMut, PlineViewData, Polyline,
-        internal::pline_offset::point_valid_for_offset, seg_midpoint,
+        internal::{
+            pline_intersects::find_contacts,
+            pline_offset::{max_offset_eps, point_valid_for_offset},
+        },
+        seg_midpoint,
     },
 };
+
+/// Where to look for the side of the parent on which a slice lies, as a fraction of the way from the
+/// parent to the slice.
+const NEAR_PARENT_RATIO: f64 = 1e-3;
 
 /// An offset polyline with spatial indexing and parent loop tracking.
 ///
@@ -70,6 +78,32 @@ where
             polyline,
             spatial_index,
         }
+    }
+
+    /// Winding number of the polyline around the point, quick for points out of its bounds.
+    fn winding_number(&self, point: Vector2<T>) -> i32 {
+        let is_in_bounds = self.spatial_index.bounds().is_some_and(|b| {
+            b.min_x <= point.x && point.x <= b.max_x && b.min_y <= point.y && point.y <= b.max_y
+        });
+        if is_in_bounds {
+            self.polyline.winding_number(point)
+        } else {
+            0
+        }
+    }
+
+    /// Whether the polyline is within `distance` of the point.
+    fn is_near(&self, point: Vector2<T>, distance: T, query_stack: &mut Vec<usize>) -> bool {
+        // no tolerance, the distance is one already
+        !point_valid_for_offset(
+            &self.polyline,
+            distance,
+            &self.spatial_index,
+            point,
+            query_stack,
+            T::fuzzy_epsilon(),
+            T::zero(),
+        )
     }
 
     /// Computes parallel offsets for use in a shape offset operation.
@@ -202,6 +236,12 @@ where
 
     #[must_use]
     pub fn parallel_offset(&self, offset: T, options: &ShapeOffsetOptions<T>) -> Self {
+        let max_eps = max_offset_eps(offset);
+        let options = &ShapeOffsetOptions {
+            pos_equal_eps: min_max(options.pos_equal_eps, max_eps).0,
+            offset_dist_eps: min_max(options.offset_dist_eps, max_eps).0,
+            slice_join_eps: min_max(options.slice_join_eps, max_eps).0,
+        };
         let (ccw_offset_loops, cw_offset_loops, offset_loops_index) =
             self.create_offset_loops_with_index(offset, options);
 
@@ -403,10 +443,11 @@ where
                     pos_equal_eps,
                 };
 
-                let intersects = loop1
-                    .indexed_pline
-                    .polyline
-                    .find_intersects_opt(&loop2.indexed_pline.polyline, &intrs_opts);
+                let intersects = find_contacts(
+                    &loop1.indexed_pline.polyline,
+                    &loop2.indexed_pline.polyline,
+                    &intrs_opts,
+                );
 
                 if intersects.basic_intersects.is_empty()
                     && intersects.overlapping_intersects.is_empty()
@@ -536,73 +577,66 @@ where
 
         let is_slice_valid = |v_data: &PlineViewData<T>,
                               offset_loop: &Polyline<T>,
+                              contacts: &[Vector2<T>],
                               parent_idx: usize,
                               query_stack: &mut Vec<usize>|
          -> bool {
             let slice_view = v_data.view(offset_loop);
-            // ideally we don't want a segment created by the intersection point as it may be very
-            // short with the midpoint essentially on top of the intersection point which leads to
-            // the slice being considered valid when it shouldn't be (distance from intersection
-            // point to polyline is always equal to the offset distance)
-            //
-            // to help with this we first check if we can use a segment that is not created by the
-            // intersection point (index not at start or end of the slice)
-            // if that's not possible then we check all both segments midpoints of the slice
-
-            let vertex_count = slice_view.vertex_count();
-            let (midpoint1, midpoint2) = match vertex_count.cmp(&3) {
-                std::cmp::Ordering::Greater => {
-                    // if slice has more than 2 segments then we can use segment not created by
-                    // an intersection (arbitrarily picking segment from index 1 to index 2)
-                    (seg_midpoint(slice_view.at(1), slice_view.at(2)), None)
-                }
-                std::cmp::Ordering::Equal => {
-                    // if slice has exactly 3 points then we test both segment midpoints
-                    (
-                        seg_midpoint(slice_view.at(0), slice_view.at(1)),
-                        Some(seg_midpoint(slice_view.at(1), slice_view.at(2))),
-                    )
-                }
-                std::cmp::Ordering::Less => {
-                    // if slice has only 2 points then we can only use the midpoint of the segment
-                    (seg_midpoint(slice_view.at(0), slice_view.at(1)), None)
-                }
+            // The slice meets other loops only at the contacts, so one point decides about all of it.
+            // Near a contact the distance to the other polyline may equal the offset within the
+            // tolerance, so take the segment midpoint farthest from the contacts.
+            let contact_dist_squared = |point: Vector2<T>| {
+                contacts
+                    .iter()
+                    .map(|contact| dist_squared(point, *contact))
+                    .min_by(T::total_cmp)
+                    .unwrap_or_else(T::zero)
             };
+            let Some(midpoint) = slice_view
+                .iter_segments()
+                .map(|(v1, v2)| seg_midpoint(v1, v2))
+                .max_by(|a, b| contact_dist_squared(*a).total_cmp(&contact_dist_squared(*b)))
+            else {
+                return false;
+            };
+
+            // The way from the parent to the slice is free of other polylines. A slice deep inside
+            // another polyline is far enough from it but on its wrong side.
+            let parent = self.get_input_loop(parent_idx);
+            let Some(foot) = parent.polyline.closest_point(midpoint, pos_equal_eps) else {
+                return false;
+            };
+            let near_parent = foot.seg_point
+                + (midpoint - foot.seg_point).scale(T::from(NEAR_PARENT_RATIO).unwrap());
 
             // loop through input polylines and check if slice is too close (skipping parent
             // polyline since it's never too close)
             for input_loop_idx in
                 (0..(self.ccw_plines.len() + self.cw_plines.len())).filter(|i| *i != parent_idx)
             {
-                let parent_loop = if input_loop_idx < self.ccw_plines.len() {
-                    &self.ccw_plines[input_loop_idx]
-                } else {
-                    &self.cw_plines[input_loop_idx - self.ccw_plines.len()]
-                };
+                let input_loop = self.get_input_loop(input_loop_idx);
+
+                if input_loop.is_near(foot.seg_point, pos_equal_eps, query_stack) {
+                    // The polylines touch here, so the parent does not tell on which side of the
+                    // other one the slice should be. The filled area does.
+                    if self.is_filled(midpoint) == (offset < T::zero()) {
+                        return false;
+                    }
+                } else if input_loop.winding_number(midpoint)
+                    != input_loop.winding_number(near_parent)
+                {
+                    return false;
+                }
 
                 if !point_valid_for_offset(
-                    &parent_loop.polyline,
+                    &input_loop.polyline,
                     offset,
-                    &parent_loop.spatial_index,
-                    midpoint1,
+                    &input_loop.spatial_index,
+                    midpoint,
                     query_stack,
                     pos_equal_eps,
                     offset_dist_eps,
                 ) {
-                    return false;
-                }
-
-                if let Some(midpoint2) = midpoint2
-                    && !point_valid_for_offset(
-                        &parent_loop.polyline,
-                        offset,
-                        &parent_loop.spatial_index,
-                        midpoint2,
-                        query_stack,
-                        pos_equal_eps,
-                        offset_dist_eps,
-                    )
-                {
                     return false;
                 }
             }
@@ -644,6 +678,16 @@ where
                     })
                 });
 
+                // the same point may come from contacts with several loops
+                sorted_intrs.dedup_by(|b, a| a.pos.fuzzy_eq_eps(b.pos, pos_equal_eps));
+                while sorted_intrs.len() > 1
+                    && sorted_intrs[0]
+                        .pos
+                        .fuzzy_eq_eps(sorted_intrs[sorted_intrs.len() - 1].pos, pos_equal_eps)
+                {
+                    sorted_intrs.pop();
+                }
+
                 // construct valid slices to later be stitched together
                 if sorted_intrs.len() == 1 {
                     // treat whole loop as slice
@@ -652,6 +696,7 @@ where
                     if is_slice_valid(
                         &v_data,
                         &curr_loop.indexed_pline.polyline,
+                        &[sorted_intrs[0].pos],
                         curr_loop.parent_loop_idx,
                         &mut query_stack,
                     ) {
@@ -669,6 +714,7 @@ where
                             && is_slice_valid(
                                 &v_data,
                                 &curr_loop.indexed_pline.polyline,
+                                &[pt1.pos, pt2.pos],
                                 curr_loop.parent_loop_idx,
                                 &mut query_stack,
                             )
@@ -687,6 +733,7 @@ where
                         && is_slice_valid(
                             &v_data,
                             &curr_loop.indexed_pline.polyline,
+                            &[pt1.pos, pt2.pos],
                             curr_loop.parent_loop_idx,
                             &mut query_stack,
                         )
@@ -704,6 +751,7 @@ where
                 if is_slice_valid(
                     &v_data,
                     &curr_loop.indexed_pline.polyline,
+                    &[],
                     curr_loop.parent_loop_idx,
                     &mut query_stack,
                 ) {
@@ -879,6 +927,25 @@ where
             ccw_plines: ccw_plines_result,
             cw_plines: cw_plines_result,
             plines_index,
+        }
+    }
+
+    /// Whether the point is in the filled area of the shape.
+    fn is_filled(&self, point: Vector2<T>) -> bool {
+        self.ccw_plines
+            .iter()
+            .chain(&self.cw_plines)
+            .map(|pline| pline.winding_number(point))
+            .sum::<i32>()
+            > 0
+    }
+
+    /// Input polyline by its index in `plines_index`.
+    fn get_input_loop(&self, i: usize) -> &IndexedPolyline<T> {
+        if i < self.ccw_plines.len() {
+            &self.ccw_plines[i]
+        } else {
+            &self.cw_plines[i - self.ccw_plines.len()]
         }
     }
 

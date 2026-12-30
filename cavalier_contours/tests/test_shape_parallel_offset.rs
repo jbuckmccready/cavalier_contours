@@ -282,3 +282,105 @@ mod test_whole_loop_lost {
         }
     }
 }
+
+mod test_loops_together {
+    use super::*;
+    use cavalier_contours::{
+        pline_closed,
+        polyline::{PlineSource, PlineSourceMut},
+    };
+    use std::f64::consts::PI;
+
+    fn rectangle(x1: f64, y1: f64, x2: f64, y2: f64) -> Polyline {
+        pline_closed![(x1, y1, 0.0), (x2, y1, 0.0), (x2, y2, 0.0), (x1, y2, 0.0)]
+    }
+
+    fn circle(x: f64, y: f64, radius: f64) -> Polyline {
+        pline_closed![(x - radius, y, 1.0), (x + radius, y, 1.0)]
+    }
+
+    fn hole(mut pline: Polyline) -> Polyline {
+        pline.invert_direction_mut();
+        pline
+    }
+
+    /// Checks area of the offset shape.
+    fn check(input: &[Polyline], offset: f64, expected: f64) {
+        for eps in [1e-3, 1e-4, 1e-5] {
+            let result = Shape::from_plines(input.iter().cloned()).parallel_offset(
+                offset,
+                &ShapeOffsetOptions {
+                    pos_equal_eps: eps,
+                    offset_dist_eps: eps,
+                    slice_join_eps: eps,
+                },
+            );
+            let area: f64 = (result.ccw_plines.iter())
+                .chain(&result.cw_plines)
+                .map(|p| p.polyline.area())
+                .sum();
+            assert!(
+                (area - expected).abs() < 1e-3,
+                "{area}, {expected}, eps: {eps}"
+            );
+        }
+    }
+
+    #[test]
+    fn slice_deep_inside_of_other_loop() {
+        // The grown loops overlap by more than the offset, so a part of one of them is far enough
+        // from the other source, but inside of it.
+        let square = rectangle(0.0, 0.0, 10.0, 10.0);
+        let square_area = |d: f64| 100.0 + 40.0 * d + PI * d * d;
+        for d in [0.1, 0.5, 1.0_f64] {
+            // tangent circle
+            let r = 1.0 + d;
+            let overlap =
+                r * r * ((1.0 - d) / r).acos() - (1.0 - d) * (r * r - (1.0 - d).powi(2)).sqrt();
+            check(
+                &[square.clone(), circle(11.0, 5.0, 1.0)],
+                -d,
+                square_area(d) + PI * r * r - overlap,
+            );
+            // common edge
+            let small = 4.0 + 8.0 * d + PI * d * d;
+            let overlap = 2.0 * d * (2.0 + 2.0 * d) - 2.0 * (d * d - PI * d * d / 4.0);
+            check(
+                &[square.clone(), rectangle(10.0, 4.0, 12.0, 6.0)],
+                -d,
+                square_area(d) + small - overlap,
+            );
+        }
+    }
+
+    #[test]
+    fn ring_shrinks_to_nothing() {
+        check(
+            &[circle(0.0, 0.0, 5.0), hole(circle(0.0, 0.0, 3.0))],
+            1.0,
+            0.0,
+        );
+        check(
+            &[circle(0.0, 0.0, 5.0), hole(circle(0.0, 1.0, 2.0))],
+            2.0,
+            0.0,
+        );
+        check(
+            &[
+                rectangle(0.0, 0.0, 10.0, 10.0),
+                hole(rectangle(1.0, 1.0, 9.0, 9.0)),
+            ],
+            0.5,
+            1.0 - PI / 4.0, // the hole gets rounded corners
+        );
+    }
+
+    #[test]
+    fn hole_reaches_edge() {
+        // the grown hole runs along the edge of the shrunk square
+        let square = rectangle(0.0, 0.0, 20.0, 20.0);
+        let rest = 19.0 * 19.0 - (16.0 + 8.0 + PI / 4.0);
+        let with_hole = [square, hole(rectangle(1.0, 5.0, 5.0, 9.0))];
+        check(&with_hole, 0.5, rest);
+    }
+}
