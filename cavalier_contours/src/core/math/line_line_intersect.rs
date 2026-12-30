@@ -1,4 +1,4 @@
-use super::{Vector2, base_math::parametric_from_point};
+use super::{Vector2, base_math::parametric_from_point, dist_squared};
 use crate::core::traits::Real;
 
 /// Holds the result of finding the intersect between two line segments.
@@ -112,14 +112,23 @@ where
 
     let eps = epsilon;
 
+    // A perpendicular product is a distance scaled by the segment length. Scale the threshold too for
+    // segments shorter than one, or short segments would pass for parallel or collinear at any angle
+    // or distance. The direction of a segment of a few eps says nothing, hence the lower limit.
+    let scaled_eps = |length: T| {
+        let min_length = eps * T::from(10.0).unwrap();
+        eps * num_traits::real::Real::min(num_traits::real::Real::max(length, min_length), T::one())
+    };
+    let seg1_length = v.length();
+    let seg2_length = u.length();
+    let longer_length = num_traits::real::Real::max(seg1_length, seg2_length);
+
     // threshold check here to avoid almost parallel lines resulting in very distant intersection
-    if !v_pdot_u.fuzzy_eq_zero_eps(eps) {
+    if !v_pdot_u.fuzzy_eq_zero_eps(scaled_eps(longer_length)) {
         // segments not parallel or collinear
         let seg1_t = u.perp_dot(w) / v_pdot_u;
         let seg2_t = v.perp_dot(w) / v_pdot_u;
         // Segment lengths scale the parametric values so epsilon is applied at a position scale.
-        let seg1_length = v.length();
-        let seg2_length = u.length();
         if !(seg1_t * seg1_length).fuzzy_in_range_eps(T::zero(), seg1_length, eps)
             || !(seg2_t * seg2_length).fuzzy_in_range_eps(T::zero(), seg2_length, eps)
         {
@@ -129,19 +138,48 @@ where
     }
 
     // segments are parallel and possibly collinear
-    let v_pdot_w = v.perp_dot(w);
-    let u_pdot_w = u.perp_dot(w);
-
-    // threshold check here, we consider almost parallel lines to be parallel
-    if !v_pdot_w.fuzzy_eq_zero_eps(eps) || !u_pdot_w.fuzzy_eq_zero_eps(eps) {
-        // parallel and not collinear so no intersect
-        return NoIntersect;
-    }
-
-    // either collinear or degenerate (segments are single points)
     let v_is_point = v1.fuzzy_eq_eps(v2, eps);
     let u_is_point = u1.fuzzy_eq_eps(u2, eps);
 
+    // Project both segments onto the longer one. It is the same one if the segments are swapped or
+    // reversed.
+    let is_seg1_longer = seg1_length > seg2_length;
+    let (long_start, long, long_length, short_ends) = if is_seg1_longer {
+        (v1, v, seg1_length, [u1, u2])
+    } else {
+        (u1, u, seg2_length, [v1, v2])
+    };
+    // Position of each end of the shorter segment along the longer one and its distance from the
+    // line of the longer one, multiplied by the length of the longer one.
+    let [end1, end2] = short_ends.map(|end| {
+        let to_end = end - long_start;
+        (to_end.dot(long) / long_length, long.perp_dot(to_end))
+    });
+    if !v_is_point || !u_is_point {
+        // Only the part where the segments lie side by side matters.
+        let distance_at = |position: T| {
+            let position = num_traits::real::Real::min(
+                num_traits::real::Real::max(position, T::zero()),
+                long_length,
+            );
+            let run = end2.0 - end1.0;
+            if run.fuzzy_eq_zero_eps(eps) {
+                end1.1
+            } else {
+                end1.1 + (end2.1 - end1.1) * (position - end1.0) / run
+            }
+        };
+        // threshold check here, we consider almost parallel lines to be parallel
+        if ![end1.0, end2.0]
+            .into_iter()
+            .all(|position| distance_at(position).fuzzy_eq_zero_eps(scaled_eps(long_length)))
+        {
+            // parallel and not collinear so no intersect
+            return NoIntersect;
+        }
+    }
+
+    // either collinear or degenerate (segments are single points)
     if v_is_point && u_is_point {
         // both segments are points
         if v1.fuzzy_eq_eps(u1, eps) {
@@ -158,7 +196,6 @@ where
     if v_is_point {
         // v is point and u is not a point
         let seg2_t = parametric_from_point(u1, u2, v1, eps);
-        let seg2_length = u.length();
         if (seg2_t * seg2_length).fuzzy_in_range_eps(T::zero(), seg2_length, eps) {
             return TrueIntersect {
                 seg1_t: T::zero(),
@@ -172,7 +209,6 @@ where
     if u_is_point {
         // u is point and v is not a point
         let seg1_t = parametric_from_point(v1, v2, u1, eps);
-        let seg1_length = v.length();
         if (seg1_t * seg1_length).fuzzy_in_range_eps(T::zero(), seg1_length, eps) {
             return TrueIntersect {
                 seg1_t,
@@ -184,43 +220,60 @@ where
     }
 
     // neither segment is a point, check if they overlap
-    let w2 = v2 - u1;
-    let (mut seg2_t0, mut seg2_t1) = if u.x.fuzzy_eq_zero_eps(eps) {
-        (w.y / u.y, w2.y / u.y)
-    } else {
-        (w.x / u.x, w2.x / u.x)
-    };
+    let (short_min, short_max) = (
+        num_traits::real::Real::min(end1.0, end2.0),
+        num_traits::real::Real::max(end1.0, end2.0),
+    );
 
-    if seg2_t0 > seg2_t1 {
-        std::mem::swap(&mut seg2_t0, &mut seg2_t1);
-    }
-
-    let seg2_length = u.length();
     // using threshold check here to make intersect "sticky" to prefer considering it an intersect
-    if !(seg2_t0 * seg2_length).fuzzy_lt_eps(seg2_length, eps)
-        || !(seg2_t1 * seg2_length).fuzzy_gt_eps(T::zero(), eps)
-    {
+    if !short_min.fuzzy_lt_eps(long_length, eps) || !short_max.fuzzy_gt_eps(T::zero(), eps) {
         return NoIntersect;
     }
 
-    seg2_t0 = num_traits::real::Real::max(seg2_t0, T::zero());
-    seg2_t1 = num_traits::real::Real::min(seg2_t1, T::one());
+    // Part of the longer segment where the segments overlap, as positions along it.
+    let overlap_start = num_traits::real::Real::min(
+        num_traits::real::Real::max(short_min, T::zero()),
+        long_length,
+    );
+    let overlap_end = num_traits::real::Real::max(
+        num_traits::real::Real::min(short_max, long_length),
+        T::zero(),
+    );
 
-    if ((seg2_t1 - seg2_t0) * seg2_length).fuzzy_eq_zero_eps(eps) {
+    // Parametric value of a position on the second segment.
+    let seg2_param = |position: T| {
+        let t = if is_seg1_longer {
+            if end1.0 == end2.0 {
+                // perpendicular, possible only if both segments are a few eps long
+                T::zero()
+            } else {
+                (position - end1.0) / (end2.0 - end1.0)
+            }
+        } else {
+            position / long_length
+        };
+        num_traits::real::Real::min(num_traits::real::Real::max(t, T::zero()), T::one())
+    };
+
+    if (overlap_end - overlap_start).fuzzy_eq_zero_eps(eps) {
         // intersect is a single point (segments line up end to end)
-        // determine if seg1_t is 0.0 or 1.0
-        let seg1_t = if v1.fuzzy_eq_eps(u1, eps) || v1.fuzzy_eq_eps(u2, eps) {
-            // v1 touches which is start of seg1
+        let seg2_t = seg2_param(overlap_start);
+        // neither segment is a point so it is at the nearer end of seg1
+        let point = u1 + u.scale(seg2_t);
+        let seg1_t = if dist_squared(v1, point) < dist_squared(v2, point) {
             T::zero()
         } else {
             T::one()
         };
 
-        return TrueIntersect {
-            seg1_t,
-            seg2_t: seg2_t0,
-        };
+        return TrueIntersect { seg1_t, seg2_t };
     }
+
+    let (param1, param2) = (seg2_param(overlap_start), seg2_param(overlap_end));
+    let (seg2_t0, seg2_t1) = (
+        num_traits::real::Real::min(param1, param2),
+        num_traits::real::Real::max(param1, param2),
+    );
 
     Overlapping { seg2_t0, seg2_t1 }
 }

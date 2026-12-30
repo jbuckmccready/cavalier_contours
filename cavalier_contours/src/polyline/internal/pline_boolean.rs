@@ -3,24 +3,25 @@
 //! The public items in this module are exposed only so workspace visualization and tests can
 //! inspect intermediate algorithm results.
 
-use crate::{
-    core::math::dist_squared,
-    polyline::{
-        BooleanOp, BooleanPlineSlice, BooleanResult, BooleanResultInfo, BooleanResultPline,
-        FindIntersectsOptions, PlineBasicIntersect, PlineBooleanOptions, PlineCreation,
-        PlineSource, PlineViewData, seg_midpoint, seg_split_at_point,
-    },
+use crate::polyline::{
+    BooleanOp, BooleanPlineSlice, BooleanResult, BooleanResultInfo, BooleanResultPline,
+    FindIntersectsOptions, PlineBasicIntersect, PlineBooleanOptions, PlineCreation, PlineSource,
+    PlineVertex, PlineViewData, contact_reach, seg_closest_point, seg_distance_is_greater_than,
+    seg_midpoint, seg_point_order, seg_split_at_point,
 };
 use std::collections::BTreeMap;
 
 use super::pline_intersects::{
-    OverlappingSlice, find_intersects, sort_and_join_overlapping_intersects,
+    OverlappingSlice, find_contacts, sort_and_join_overlapping_intersects,
 };
 use crate::{
-    core::{math::Vector2, traits::Real},
+    core::{
+        math::{Vector2, dist_squared},
+        traits::Real,
+    },
     polyline::PlineOrientation,
 };
-use static_aabb2d_index::{StaticAABB2DIndex, StaticAABB2DIndexBuilder};
+use static_aabb2d_index::{Control, StaticAABB2DIndex, StaticAABB2DIndexBuilder};
 
 pub struct ProcessForBooleanResult<T> {
     pub overlapping_slices: Vec<OverlappingSlice<T>>,
@@ -60,7 +61,7 @@ where
     R: PlineSource<Num = T> + ?Sized,
     T: Real,
 {
-    let mut intrs = find_intersects(
+    let mut intrs = find_contacts(
         pline1,
         pline2,
         &FindIntersectsOptions {
@@ -185,27 +186,133 @@ where
         }
     }
 
-    // sort intersects by distance from segment start vertex
+    // sort intersects along the segment
     for (&i, intr_list) in &mut intersects_lookup {
-        let start_pos = pline.at(i).pos();
+        let (start, end) = (pline.at(i), pline.at(pline.next_wrapping_index(i)));
+        let order = |intr: &SlicePoint<T>| seg_point_order(start, end, intr.pos);
+        // where one overlapping slice ends and the next one starts, the start has to come last
         intr_list.sort_unstable_by(|intr1, intr2| {
-            let dist1 = dist_squared(intr1.pos, start_pos);
-            let dist2 = dist_squared(intr2.pos, start_pos);
-            dist1.total_cmp(&dist2)
+            (order(intr1).total_cmp(&order(intr2))).then_with(|| {
+                (intr1.is_start_of_overlapping_slice).cmp(&intr2.is_start_of_overlapping_slice)
+            })
         });
     }
 
     intersects_lookup
 }
 
+/// Returns a point of `path` to decide by whether `path` lies inside or outside of `other`.
+///
+/// The point must be farther from `other` than contacts are found, nearer the answer would depend on
+/// rounding errors. `path` must not cross `other`, so all other points give the same answer. If the
+/// whole path runs along `other` then its farthest point (of those tried) is returned.
+///
+/// `path` is a slice of `source`. Its ends were moved to the contacts and that changes also the
+/// shape of the segments there, so the points are taken from `source`.
+fn point_apart_from<P, R, T>(
+    source: &P,
+    path: &PlineViewData<T>,
+    other: &R,
+    other_aabb_index: &StaticAABB2DIndex<T>,
+    pos_equal_eps: T,
+) -> Vector2<T>
+where
+    P: PlineSource<Num = T> + ?Sized,
+    R: PlineSource<Num = T> + ?Sized,
+    T: Real,
+{
+    let tolerance = contact_reach(pos_equal_eps);
+    // The ends of the path were moved to contacts, so the segments there may lead around a corner of
+    // `other`. If there is any longer segment then only that one tells where the path lies.
+    let min_length = T::from(4.0).unwrap() * tolerance;
+    let is_long = |v1: PlineVertex<T>, v2: PlineVertex<T>| {
+        dist_squared(v1.pos(), v2.pos()) > min_length * min_length
+    };
+    let view = path.view(source);
+    let any_long = view.iter_segments().any(|(v1, v2)| is_long(v1, v2));
+    // Part of the source segment between the points nearest to the moved ends.
+    let source_part = |index: usize, v1: PlineVertex<T>, v2: PlineVertex<T>| {
+        let (start, end) = (
+            source.at(index),
+            source.at(source.next_wrapping_index(index)),
+        );
+        let nearest = |v: PlineVertex<T>| seg_closest_point(start, end, v.pos(), pos_equal_eps);
+        let (point1, point2) = (nearest(v1), nearest(v2));
+        if seg_point_order(start, end, point1) >= seg_point_order(start, end, point2) {
+            return (v1, v2);
+        }
+        let from_point1 = seg_split_at_point(start, end, point1, pos_equal_eps).split_vertex;
+        let part = seg_split_at_point(from_point1, end, point2, pos_equal_eps);
+        (part.updated_start, part.split_vertex)
+    };
+    let candidates = || {
+        view.iter_segments()
+            .enumerate()
+            .filter(|&(_, (v1, v2))| !any_long || is_long(v1, v2))
+            .flat_map(|(i, (v1, v2))| {
+                let (v1, v2) = if i == 0 || i == path.end_index_offset {
+                    source_part(source.fwd_wrapping_index(path.start_index, i), v1, v2)
+                } else {
+                    (v1, v2)
+                };
+                let middle = seg_midpoint(v1, v2);
+                let halves = seg_split_at_point(v1, v2, middle, pos_equal_eps);
+                [
+                    middle,
+                    seg_midpoint(halves.updated_start, halves.split_vertex),
+                    seg_midpoint(halves.split_vertex, v2),
+                ]
+            })
+    };
+    let is_apart = |&point: &Vector2<T>| {
+        let mut is_apart_from_seg = |i: usize| {
+            let (v1, v2) = (other.at(i), other.at(other.next_wrapping_index(i)));
+            if seg_distance_is_greater_than(v1, v2, point, tolerance, pos_equal_eps) {
+                Control::Continue
+            } else {
+                Control::Break(())
+            }
+        };
+        !matches!(
+            other_aabb_index.visit_query(
+                point.x - tolerance,
+                point.y - tolerance,
+                point.x + tolerance,
+                point.y + tolerance,
+                &mut is_apart_from_seg,
+            ),
+            Control::Break(())
+        )
+    };
+    let dist_from_other = |point: Vector2<T>| {
+        other
+            .iter_segments()
+            .map(|(v1, v2)| dist_squared(seg_closest_point(v1, v2, point, pos_equal_eps), point))
+            .reduce(num_traits::real::Real::min)
+            .unwrap_or_else(T::zero)
+    };
+
+    candidates()
+        .find(is_apart)
+        .or_else(|| {
+            candidates()
+                .map(|point| (dist_from_other(point), point))
+                .max_by(|(dist1, _), (dist2, _)| dist1.total_cmp(dist2))
+                .map(|(_, point)| point)
+        })
+        .unwrap_or_else(|| path.updated_start.pos())
+}
+
 /// Slice the given pline at all of its intersects for boolean operations.
 ///
 /// If `use_second_index` is true then the second index of the intersect types is used to correspond
-/// with pline, otherwise the first index is used. `point_on_slice_pred` is called on at least one
-/// point from each slice, if it returns true then the slice is kept, otherwise it is discarded.
+/// with pline, otherwise the first index is used. `point_on_slice_pred` is called on one point from
+/// each slice which does not lie on `other_pline` (if there is such a point), if it returns true then
+/// the slice is kept, otherwise it is discarded.
 /// `output` is populated with open polylines that represent all the slices.
-pub fn slice_at_intersects<P, T, F>(
+pub fn slice_at_intersects<P, R, T, F>(
     pline: &P,
+    other_pline: &R,
     boolean_info: &ProcessForBooleanResult<T>,
     use_second_index: bool,
     point_on_slice_pred: &mut F,
@@ -213,9 +320,11 @@ pub fn slice_at_intersects<P, T, F>(
     pos_equal_eps: T,
 ) where
     P: PlineSource<Num = T> + ?Sized,
+    R: PlineSource<Num = T> + ?Sized,
     T: Real,
     F: FnMut(Vector2<T>) -> bool,
 {
+    let other_aabb_index = other_pline.create_approx_aabb_index();
     let intersects_lookup =
         build_intersects_lookup(pline, boolean_info, use_second_index, pos_equal_eps);
 
@@ -250,12 +359,6 @@ pub fn slice_at_intersects<P, T, F>(
                     continue;
                 }
 
-                let midpoint = seg_midpoint(split.updated_start, split.split_vertex);
-                if !point_on_slice_pred(midpoint) {
-                    // failed predicate, skip slice
-                    continue;
-                }
-
                 let opl = PlineViewData::create_on_single_segment(
                     pline,
                     start_index,
@@ -264,7 +367,15 @@ pub fn slice_at_intersects<P, T, F>(
                     pos_equal_eps,
                 );
 
-                if let Some(s) = opl {
+                if let Some(s) = opl
+                    && point_on_slice_pred(point_apart_from(
+                        pline,
+                        &s,
+                        other_pline,
+                        &other_aabb_index,
+                        pos_equal_eps,
+                    ))
+                {
                     output_slices.push(BooleanPlineSlice::from_open_pline_slice(
                         &s,
                         !use_second_index,
@@ -321,11 +432,13 @@ pub fn slice_at_intersects<P, T, F>(
                     false,
                 );
 
-                let midpoint = seg_midpoint(
-                    slice.view_data.updated_start,
-                    pline.at(pline.next_wrapping_index(slice.view_data.start_index)),
-                );
-                if point_on_slice_pred(midpoint) {
+                if point_on_slice_pred(point_apart_from(
+                    pline,
+                    &slice.view_data,
+                    other_pline,
+                    &other_aabb_index,
+                    pos_equal_eps,
+                )) {
                     output_slices.push(slice);
                 }
 
@@ -427,6 +540,7 @@ where
     match mode {
         PruneMode::Union | PruneMode::FirstMinusSecond => slice_at_intersects(
             pline1,
+            pline2,
             boolean_info,
             false,
             &mut |pt: Vector2<T>| !point_in_pline2(pt),
@@ -435,6 +549,7 @@ where
         ),
         PruneMode::Intersection | PruneMode::SecondMinusFirst => slice_at_intersects(
             pline1,
+            pline2,
             boolean_info,
             false,
             &mut point_in_pline2,
@@ -449,6 +564,7 @@ where
     match mode {
         PruneMode::Union | PruneMode::SecondMinusFirst => slice_at_intersects(
             pline2,
+            pline1,
             boolean_info,
             true,
             &mut |pt: Vector2<T>| !point_in_pline1(pt),
@@ -457,6 +573,7 @@ where
         ),
         PruneMode::Intersection | PruneMode::FirstMinusSecond => slice_at_intersects(
             pline2,
+            pline1,
             boolean_info,
             true,
             &mut point_in_pline1,
@@ -538,9 +655,15 @@ impl StitchSelector for OrAndStitchSelector {
             || (current_slice_idx >= self.starts.pline1_overlapping
                 && current_slice_idx < self.starts.pline2_overlapping);
 
-        let first_available = || Some(available_idx[0]);
-
         let available = || available_idx.iter().copied();
+
+        // All slices to stitch follow the direction of pline2. If pline1 has the other direction then
+        // its overlapping slices lead back.
+        let overlapping = || {
+            available()
+                .find(|&i| i >= self.starts.pline2_overlapping)
+                .or_else(|| Some(available_idx[0]))
+        };
 
         if is_pline1_idx {
             // attempt to stitch to non-overlapping pline2 slice
@@ -548,8 +671,8 @@ impl StitchSelector for OrAndStitchSelector {
                 .find(|&i| i >= self.starts.pline2 && i < self.starts.pline1_overlapping)
                 // attempt to stitch to non-overlapping pline1 slice
                 .or_else(|| available().find(|&i| i < self.starts.pline2))
-                // just use first available
-                .or_else(first_available)
+                // only overlapping slices are left
+                .or_else(overlapping)
         } else {
             // attempt to stitch to non-overlapping pline1 slice
             available()
@@ -559,8 +682,8 @@ impl StitchSelector for OrAndStitchSelector {
                     available()
                         .find(|&i| i >= self.starts.pline2 && i < self.starts.pline1_overlapping)
                 })
-                // just use first available
-                .or_else(first_available)
+                // only overlapping slices are left
+                .or_else(overlapping)
         }
     }
 }

@@ -8,6 +8,19 @@ All notable changes to the cavalier_contours crate will be documented in this fi
 
 - Fixed parallel offsets breaking into separate paths when coincident segments connect through a
   zero-length raw span, such as an open channel offset by half its width.
+- Fixed parallel offsets losing the whole loop if an arc between two corners is offset by its radius,
+  or if the polyline has a tip of zero angle, such as where an arc is tangent to the next line.
+- Fixed parallel offsets losing loops if the offset is comparable to `pos_equal_eps`, if it is
+  slightly over the radius of an arc, or if the polyline has many short lines in place of an arc. The
+  tolerances are limited to 5 % of the offset distance.
+- Fixed `Shape` offsets keeping parts of loops which lie deep inside of another loop, and wrong
+  results where the offset loops touch.
+- Fixed boolean operations returning a wrong result if the polylines touch or nearly touch: an edge
+  within `pos_equal_eps` of a parallel edge or of a shallow arc, a corner near an edge, an intersect
+  near the end of an arc, an edge of a few `pos_equal_eps` next to a shared vertex, or the same shape
+  shifted by a few `pos_equal_eps` (#84).
+- Fixed `line_line_intr` finding or missing an overlap of near-parallel segments depending on the order
+  or direction of the segments.
 
 ## 0.9.0 - 2026-08-19
 

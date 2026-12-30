@@ -1,10 +1,10 @@
 use super::PlineVertex;
-use super::pline_seg::seg_arc_radius_and_center;
+use super::pline_seg::{seg_arc_radius_and_center, seg_midpoint, seg_point_order};
 use crate::core::{
     math::Vector2,
     math::{
         CircleCircleIntr, LineCircleIntr, LineLineIntr, circle_circle_intr, dist_squared,
-        line_circle_intr, line_line_intr, point_from_parametric,
+        line_circle_intr, line_line_intr, midpoint, point_from_parametric,
     },
     traits::Real,
 };
@@ -637,6 +637,288 @@ where
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// A polyline segment prepared for finding its contacts with another segment.
+struct ContactSeg<T>
+where
+    T: Real,
+{
+    v1: PlineVertex<T>,
+    v2: PlineVertex<T>,
+    /// Radius and geometry of the arc, `None` for a line.
+    arc: Option<(T, ArcGeometry<T>)>,
+    tolerance: T,
+}
+
+impl<T> ContactSeg<T>
+where
+    T: Real,
+{
+    fn new(v1: PlineVertex<T>, v2: PlineVertex<T>, pos_equal_eps: T) -> Self {
+        // Positions are equal if they differ by less than `pos_equal_eps` in both x and y, that is
+        // up to this distance.
+        let tolerance = pos_equal_eps * T::from(std::f64::consts::SQRT_2).unwrap();
+        let arc = if v1.bulge_is_zero() || v1.pos().fuzzy_eq(v2.pos()) {
+            None
+        } else {
+            let (radius, center) = seg_arc_radius_and_center(v1, v2);
+            Some((
+                radius,
+                ArcGeometry::new(
+                    center,
+                    v1.pos(),
+                    v2.pos(),
+                    v1.bulge_is_neg(),
+                    radius,
+                    tolerance,
+                ),
+            ))
+        };
+        Self {
+            v1,
+            v2,
+            arc,
+            tolerance,
+        }
+    }
+
+    /// Whether `point` is within the tolerance of the chord.
+    ///
+    /// The closest point is not computed, on a long segment it is less precise than the tolerance.
+    fn chord_contains(&self, point: Vector2<T>) -> bool {
+        let (start, end) = (self.v1.pos(), self.v2.pos());
+        let chord = end - start;
+        let position = (point - start).dot(chord);
+        let tolerance_squared = self.tolerance * self.tolerance;
+        if position <= T::zero() {
+            dist_squared(point, start) < tolerance_squared
+        } else if position >= chord.length_squared() {
+            dist_squared(point, end) < tolerance_squared
+        } else {
+            let distance = (point - start).perp_dot(chord) / chord.length();
+            distance * distance < tolerance_squared
+        }
+    }
+
+    /// Whether `point` is within the tolerance of the segment.
+    fn contains(&self, point: Vector2<T>) -> bool {
+        let is_near =
+            |other: Vector2<T>| dist_squared(point, other) < self.tolerance * self.tolerance;
+        match &self.arc {
+            None => self.chord_contains(point),
+            Some((_, geometry)) => {
+                is_near(self.v1.pos())
+                    || is_near(self.v2.pos())
+                    || geometry.point_lies_on_arc(point)
+            }
+        }
+    }
+
+    /// Point of the segment halfway between two of its points.
+    fn midpoint_between(&self, p1: Vector2<T>, p2: Vector2<T>) -> Vector2<T> {
+        let Some((radius, geometry)) = &self.arc else {
+            return midpoint(p1, p2);
+        };
+        let center = geometry.sweep.center;
+        let bisector = (p1 - center) + (p2 - center);
+        let length = bisector.length();
+        if length < *radius * T::from(1e-3).unwrap() {
+            // The points are the ends of a half circle.
+            return seg_midpoint(self.v1, self.v2);
+        }
+        center + bisector.scale(*radius / length)
+    }
+
+    /// Coefficients `(a, b, c)` of the curve `a * |q|^2 + b . q + c = 0` the segment lies on, where
+    /// `q` is relative to `origin`.
+    ///
+    /// They are taken from the chord and the bulge. The center of a shallow arc is so far away that
+    /// intersects computed from it are less precise than `pos_equal_eps`.
+    fn curve(&self, origin: Vector2<T>) -> (T, Vector2<T>, T) {
+        let bulge = if self.arc.is_some() {
+            self.v1.bulge
+        } else {
+            T::zero()
+        };
+        let start = self.v1.pos() - origin;
+        let chord = self.v2.pos() - self.v1.pos();
+        let a = T::two() * bulge;
+        // relative to the segment start, where c is zero
+        let b = chord.scale(-a) - chord.perp().scale(T::one() - bulge * bulge);
+        (
+            a,
+            b - start.scale(T::two() * a),
+            a * start.length_squared() - b.dot(start),
+        )
+    }
+
+    /// Points where the lines or circles the segments lie on intersect. If they miss each other then
+    /// the point where they are nearest is returned.
+    fn curve_intersects(&self, other: &Self) -> [Option<Vector2<T>>; 2] {
+        // Near the arc if there is one, the ends of a line may be far from the intersects.
+        let origin = if self.arc.is_some() {
+            self.v1.pos()
+        } else {
+            other.v1.pos()
+        };
+        let (a1, b1, c1) = self.curve(origin);
+        let (a2, b2, c2) = other.curve(origin);
+
+        // Line through the intersects, it is one of the segments if that is a line.
+        let normal = b1.scale(a2) - b2.scale(a1);
+        let ((normal, offset), (a, b, c)) = if a1 == T::zero() {
+            ((b1, c1), (a2, b2, c2))
+        } else if a2 == T::zero() {
+            ((b2, c2), (a1, b1, c1))
+        } else if a1.abs() > a2.abs() {
+            ((normal, c1 * a2 - c2 * a1), (a1, b1, c1))
+        } else {
+            ((normal, c1 * a2 - c2 * a1), (a2, b2, c2))
+        };
+        let length = normal.length();
+        if length == T::zero() {
+            return [None; 2];
+        }
+        let foot = normal.scale(-offset / (length * length));
+        let direction = normal.perp().scale(T::one() / length);
+
+        // Solve for the distance from foot along the line.
+        let half_b = a * foot.dot(direction) + b.dot(direction) / T::two();
+        let c = a * foot.length_squared() + b.dot(foot) + c;
+        let point = |t: T| Some(origin + foot + direction.scale(t));
+        let discriminant = half_b * half_b - a * c;
+        if discriminant <= T::zero() {
+            return [(a != T::zero()).then(|| -half_b / a).and_then(point), None];
+        }
+        let root = discriminant.sqrt();
+        let sum = if half_b < T::zero() {
+            root - half_b
+        } else {
+            -half_b - root
+        };
+        [
+            point(c / sum),
+            (a != T::zero()).then(|| sum / a).and_then(point),
+        ]
+    }
+}
+
+/// Largest difference in x or y between two segment ends which [`pline_seg_contact`] takes for one
+/// point.
+///
+/// This is more than `pos_equal_eps`. Otherwise two corners just over it apart would each lie on the
+/// segments of the other one, and overlaps of almost no length would be found between them.
+pub(crate) fn contact_reach<T>(pos_equal_eps: T) -> T
+where
+    T: Real,
+{
+    pos_equal_eps * T::from(3.0).unwrap()
+}
+
+/// Whether [`pline_seg_contact`] takes two segment ends for one point, that of the second segment.
+pub(crate) fn ends_meet<T>(end1: Vector2<T>, end2: Vector2<T>, pos_equal_eps: T) -> bool
+where
+    T: Real,
+{
+    end1.fuzzy_eq_eps(end2, contact_reach(pos_equal_eps))
+}
+
+/// Finds where two polyline segments touch, cross or overlap within `pos_equal_eps`.
+///
+/// Unlike [`pline_seg_intr`] this guarantees that a segment end lying within `pos_equal_eps` of the
+/// other segment is always reported, that an intersect which cannot be told apart from such an end
+/// is reported at that end, and that segments of any kind (including a line with an arc) which run
+/// within `pos_equal_eps` of each other between two such ends are reported as overlapping. Adjacent
+/// segments therefore always agree about what happens at the vertex they share.
+///
+/// Points are ordered according to the second segment direction.
+#[must_use]
+pub(crate) fn pline_seg_contact<T>(
+    v1: PlineVertex<T>,
+    v2: PlineVertex<T>,
+    u1: PlineVertex<T>,
+    u2: PlineVertex<T>,
+    pos_equal_eps: T,
+) -> PlineSegIntr<T>
+where
+    T: Real,
+{
+    let v = ContactSeg::new(v1, v2, pos_equal_eps);
+    let u = ContactSeg::new(u1, u2, pos_equal_eps);
+
+    // A segment so short that both its ends are at one end of the other segment touches it there as
+    // a single point, unless it really runs along it. The segment which follows reports the point.
+    let is_at = |p: Vector2<T>| {
+        ends_meet(p, u1.pos(), pos_equal_eps) && ends_meet(p, u2.pos(), pos_equal_eps)
+    };
+    if is_at(v1.pos()) || is_at(v2.pos()) {
+        // The order grows by twice the length in the direction of the segment, and it does not grow
+        // behind its ends.
+        let progress = seg_point_order(v1, v2, u2.pos()) - seg_point_order(v1, v2, u1.pos());
+        let runs_along = progress.abs() > (u2.pos() - u1.pos()).length();
+        if !(runs_along && v.contains(u1.pos()) && v.contains(u2.pos())) {
+            return PlineSegIntr::NoIntersect;
+        }
+    }
+
+    // At most four segment ends and two intersects.
+    let mut points = [Vector2::zero(); 6];
+    let mut count = 0;
+    let mut add = |points: &mut [Vector2<T>; 6], point: Vector2<T>| {
+        if !points[..count]
+            .iter()
+            .any(|p| p.fuzzy_eq_eps(point, pos_equal_eps))
+        {
+            points[count] = point;
+            count += 1;
+        }
+        count
+    };
+
+    let mut end_count = 0;
+    let (v_ends, u_ends) = ([v1.pos(), v2.pos()], [u1.pos(), u2.pos()]);
+    for end in u_ends {
+        if v_ends.iter().any(|&p| ends_meet(p, end, pos_equal_eps)) || v.contains(end) {
+            end_count = add(&mut points, end);
+        }
+    }
+    for end in v_ends {
+        if !u_ends.iter().any(|&p| ends_meet(p, end, pos_equal_eps)) && u.contains(end) {
+            end_count = add(&mut points, end);
+        }
+    }
+
+    // The segments run together from one point to the other.
+    let run_together = |p1: Vector2<T>, p2: Vector2<T>| v.contains(u.midpoint_between(p1, p2));
+
+    let mut count = end_count;
+    for point in v.curve_intersects(&u).into_iter().flatten() {
+        let is_at_end = |&end: &Vector2<T>| {
+            end.fuzzy_eq_eps(point, T::two() * contact_reach(pos_equal_eps))
+                || (v.contains(end) && u.contains(end) && run_together(end, point))
+        };
+        if v.contains(point) && u.contains(point) && !points[..end_count].iter().any(is_at_end) {
+            count = add(&mut points, point);
+        }
+    }
+
+    let points = &mut points[..count];
+    let order = |p: &Vector2<T>| seg_point_order(u1, u2, *p);
+    points.sort_unstable_by(|p1, p2| order(p1).total_cmp(&order(p2)));
+    match *points {
+        [] => PlineSegIntr::NoIntersect,
+        [point] => PlineSegIntr::OneIntersect { point },
+        [point1, .., point2] => {
+            if !run_together(point1, point2) {
+                PlineSegIntr::TwoIntersects { point1, point2 }
+            } else if u.arc.is_none() {
+                PlineSegIntr::OverlappingLines { point1, point2 }
+            } else {
+                PlineSegIntr::OverlappingArcs { point1, point2 }
             }
         }
     }

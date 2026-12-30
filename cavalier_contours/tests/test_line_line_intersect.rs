@@ -400,3 +400,62 @@ fn entirely_overlapping_opposing_direction() {
         );
     }
 }
+
+#[test]
+fn near_parallel_lines_in_any_order() {
+    // the first line lies beside the second one and leaves it slowly
+    let eps = 1e-3;
+    let (u1, u2) = (Vector2::new(0.0, 0.0), Vector2::new(1.0, 0.0));
+    let mut overlap_count = 0;
+    for y1 in (-6..=6).map(|i| f64::from(i) * 0.3 * eps) {
+        for y2 in (-6..=6).map(|i| f64::from(i) * 0.3 * eps) {
+            let (v1, v2) = (Vector2::new(0.25, y1), Vector2::new(0.75, y2));
+            let is_overlap = [(u1, u2), (u2, u1)].map(|(u1, u2)| {
+                [(v1, v2), (v2, v1)].map(|(v1, v2)| {
+                    [
+                        line_line_intr(u1, u2, v1, v2, eps),
+                        line_line_intr(v1, v2, u1, u2, eps),
+                    ]
+                    .map(|result| matches!(result, Overlapping { .. }))
+                })
+            });
+            let is_expected = y1.abs() < eps && y2.abs() < eps && (y1 - y2).abs() < eps;
+            assert_eq!(is_overlap, [[[is_expected; 2]; 2]; 2], "{y1} {y2}");
+            overlap_count += usize::from(is_expected);
+        }
+    }
+    assert!(overlap_count > 0);
+}
+
+#[test]
+fn single_contact_of_near_parallel_lines_is_near_both() {
+    // The lines overlap by about epsilon, whether it is a point or an overlap must not matter.
+    let eps = 1e-3;
+    for shift in (-15..=15).map(|i| f64::from(i) * 0.1 * eps) {
+        for (y1, y2) in [(0.0, 0.0), (0.8, 1.4), (-0.3, 0.9), (0.9, -0.9)] {
+            let (u1, u2) = (Vector2::new(0.5, 0.0), Vector2::new(0.0, 0.0));
+            let v1 = Vector2::new(0.5 + shift, y1 * eps);
+            let v2 = Vector2::new(0.5 + shift + 10.0 * eps, y2 * eps);
+            for (u1, u2) in [(u1, u2), (u2, u1)] {
+                for (v1, v2) in [(v1, v2), (v2, v1)] {
+                    for (a1, a2, b1, b2) in [(u1, u2, v1, v2), (v1, v2, u1, u2)] {
+                        let result = line_line_intr(a1, a2, b1, b2, eps);
+                        let seg2_params = match result {
+                            TrueIntersect { seg1_t, seg2_t } => {
+                                let point = a1 + (a2 - a1).scale(seg1_t);
+                                assert!((point.x - 0.5).abs() < 3.0 * eps, "{result:?}");
+                                [seg2_t; 2]
+                            }
+                            Overlapping { seg2_t0, seg2_t1 } => [seg2_t0, seg2_t1],
+                            _ => continue,
+                        };
+                        for t in seg2_params {
+                            let point = b1 + (b2 - b1).scale(t);
+                            assert!((point.x - 0.5).abs() < 3.0 * eps, "{result:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

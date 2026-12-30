@@ -590,6 +590,7 @@ fn build_scene_state(
             // Always accept all slices to show them all
             slice_at_intersects(
                 pline1,
+                pline2,
                 &boolean_info,
                 false,
                 &mut |_| true,
@@ -599,6 +600,7 @@ fn build_scene_state(
 
             slice_at_intersects(
                 pline2,
+                pline1,
                 &boolean_info,
                 true,
                 &mut |_| true,

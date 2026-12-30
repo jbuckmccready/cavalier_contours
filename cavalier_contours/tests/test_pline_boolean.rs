@@ -631,10 +631,10 @@ mod test_specific {
             )
             =>
             [
-                (BooleanOp::Or, &[PlineProperties::new(7, 11.38632932320666, 19.926138990954986, 3.825009999999997, 3.31650999999997, 10.49313000000003, 10.125790000000004, vec![4, 117])], &[]),
+                (BooleanOp::Or, &[PlineProperties::new(8, 11.386328875760263, 19.92613899097867, 3.825009999999997, 3.31650999999997, 10.49313000000003, 10.125790000000004, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 1.2667686977282067, 3.9898226700509536, 4.77688999999997, 6.873499999999976, 6.046889999999988, 8.143500000000031, vec![4, 117])], &[]),
-                (BooleanOp::Not, &[PlineProperties::new(5, -7.231334499089485, 15.377751015048563, 5.0152087808049, 3.31650999999997, 10.49313000000003, 8.0043518027979, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(5, -7.231334499089485, 15.377751015048563, 5.0152087808049, 3.31650999999997, 10.49313000000003, 8.0043518027979, vec![4, 117]), PlineProperties::new(4, 2.888226126389008, 8.537317108731827, 3.825009999999997, 7.0129274139501, 5.8085712191951, 10.125790000000004, vec![4, 117])], &[])
+                (BooleanOp::Not, &[PlineProperties::new(4, -7.23133405163359, 15.37685747786814, 5.0152087808049, 3.31650999999997, 10.49313000000003, 8.0040725860499, vec![4, 117])], &[]),
+                (BooleanOp::Xor, &[PlineProperties::new(4, -7.23133405163359, 15.37685747786814, 5.0152087808049, 3.31650999999997, 10.49313000000003, 8.0040725860499, vec![4, 117]), PlineProperties::new(4, 2.888226126389008, 8.537317108731827, 3.825009999999997, 7.0129274139501, 5.8085712191951, 10.125790000000004, vec![4, 117])], &[])
             ]
         }
         overlapping_pill_shaped_ends_reported5_modified {
@@ -646,10 +646,10 @@ mod test_specific {
             )
             =>
             [
-                (BooleanOp::Or, &[PlineProperties::new(7, 11.386322805194794, 19.92614241253084, 3.825009999999997, 3.31650999999997, 10.49313000000003, 10.125790000000004, vec![4, 117])], &[]),
+                (BooleanOp::Or, &[PlineProperties::new(8, 11.386322206339976, 19.92614241258546, 3.825009999999997, 3.31650999999997, 10.49313000000003, 10.125790000000004, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 1.2667365182740837, 3.9897719937466536, 4.77688999999997, 6.873515801569765, 6.046870199969008, 8.143500000000031, vec![4, 117])], &[]),
-                (BooleanOp::Not, &[PlineProperties::new(5, -7.231366678543611, 15.377700338744262, 5.0152087808049, 3.31650999999997, 10.49313000000003, 8.0043518027979, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(5, -7.231366678543611, 15.377700338744262, 5.0152087808049, 3.31650999999997, 10.49313000000003, 8.0043518027979, vec![4, 117]), PlineProperties::new(4, 2.88821960837715, 8.537320530307678, 3.825009999999997, 7.0129274139501, 5.8085712191951, 10.125790000000004, vec![4, 117])], &[])
+                (BooleanOp::Not, &[PlineProperties::new(4, -7.231366079689294, 15.376907934401236, 5.0152087808049, 3.31650999999997, 10.49313000000003, 8.00410413311421, vec![4, 117])], &[]),
+                (BooleanOp::Xor, &[PlineProperties::new(4, -7.231366079689294, 15.376907934401236, 5.0152087808049, 3.31650999999997, 10.49313000000003, 8.00410413311421, vec![4, 117]), PlineProperties::new(4, 2.88821960837715, 8.537320530307678, 3.825009999999997, 7.0129274139501, 5.8085712191951, 10.125790000000004, vec![4, 117])], &[])
             ]
         }
         overlapping_pill_shaped_ends_reported6 {
@@ -664,7 +664,7 @@ mod test_specific {
                 (BooleanOp::Or, &[PlineProperties::new(7, 48.869685074349405, 37.29217971282884, 33.05206999999999, 3.4199999999999973, 43.55, 16.58000000000003, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 7.068583470538565, 9.424777960754131, 39.21345, 8.766199999999992, 42.213450000000016, 11.766200000000001, vec![4, 117])], &[]),
                 (BooleanOp::Not, &[PlineProperties::new(4, -25.2688911320144, 26.2688065984268, 33.05206999999999, 9.9033180119262, 42.168663750218, 16.58000000000003, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(4, -25.2688911320144, 26.2688065984268, 33.05206999999999, 9.9033180119262, 42.168663750218, 16.58000000000003, vec![4, 117]), PlineProperties::new(5, 16.53221047179639, 20.446251608592696, 39.258236249782, 3.4199999999999973, 43.55, 10.6300034375545, vec![4, 117])], &[])
+                (BooleanOp::Xor, &[PlineProperties::new(4, -25.2688911320144, 26.2688065984268, 33.05206999999999, 9.9033180119262, 42.168663750218, 16.58000000000003, vec![4, 117]), PlineProperties::new(4, 16.532209643364254, 20.444352142107945, 39.258236249782, 3.4199999999999973, 43.55, 10.6290819880738, vec![4, 117])], &[])
             ]
         }
         overlapping_pill_shaped_ends_reported7 {
@@ -691,10 +691,10 @@ mod test_specific {
             )
             =>
             [
-                (BooleanOp::Or, &[PlineProperties::new(7, 20.98132045896099, 35.0363617834408, 5.805810000000001, 1.9349999999999996, 19.175, 12.23171, vec![4, 117])], &[]),
+                (BooleanOp::Or, &[PlineProperties::new(8, 20.98131942961842, 35.03636178347716, 5.805810000000001, 1.9349999999999996, 19.175, 12.23171, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 1.2667686977251513, 3.9898226700460335, 8.878960000000001, 6.94946, 10.14896, 8.21946, vec![4, 117])], &[]),
-                (BooleanOp::Not, &[PlineProperties::new(5, -13.113277803438073, 24.64065385653342, 9.205577051997063, 1.9349999999999996, 19.175, 8.139550044390113, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(5, -13.113277803438073, 24.64065385653342, 9.205577051997063, 1.9349999999999996, 19.175, 8.139550044390113, vec![4, 117]), PlineProperties::new(4, 6.601273957797762, 14.384524182993633, 5.805810000000001, 7.029614508541476, 9.82234294800294, 12.23171, vec![4, 117])], &[])
+                (BooleanOp::Not, &[PlineProperties::new(4, -13.113276774076628, 24.63964744263931, 9.205577051997063, 1.9349999999999996, 19.175, 8.139305491458524, vec![4, 117])], &[]),
+                (BooleanOp::Xor, &[PlineProperties::new(4, -13.113276774076628, 24.63964744263931, 9.205577051997063, 1.9349999999999996, 19.175, 8.139305491458524, vec![4, 117]), PlineProperties::new(4, 6.601273957797762, 14.384524182993633, 5.805810000000001, 7.029614508541476, 9.82234294800294, 12.23171, vec![4, 117])], &[])
             ]
         }
         overlapping_pill_shaped_ends_reported9 {
@@ -709,7 +709,7 @@ mod test_specific {
                 (BooleanOp::Or, &[PlineProperties::new(7, 11.014152378234503, 19.340033655873068, 1.3950000000000002, 5.67946, 6.338960000000001, 13.365, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 1.26676869773619, 3.9898226700525505, 1.9958099999999992, 9.69171, 3.2658099999999997, 10.96171, vec![4, 117])], &[]),
                 (BooleanOp::Not, &[PlineProperties::new(4, -6.601274150926578, 14.384733372719799, 2.014768758496091, 5.67946, 6.338960000000001, 10.480330431457192, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(4, -6.601274150926578, 14.384733372719799, 2.014768758496091, 5.67946, 6.338960000000001, 10.480330431457192, vec![4, 117]), PlineProperties::new(5, 3.1461095295717385, 8.94432586621662, 1.3950000000000002, 10.172702893779793, 3.246851241503909, 13.365, vec![4, 117])], &[])
+                (BooleanOp::Xor, &[PlineProperties::new(4, -6.601274150926578, 14.384733372719799, 2.014768758496091, 5.67946, 6.338960000000001, 10.480330431457192, vec![4, 117]), PlineProperties::new(4, 3.146109374659506, 8.943528779260077, 1.3950000000000002, 10.173089568542808, 3.246851241503909, 13.365, vec![4, 117])], &[])
             ]
         }
         overlapping_pill_shaped_ends_reported10 {
@@ -721,10 +721,10 @@ mod test_specific {
             )
             =>
             [
-                (BooleanOp::Or, &[PlineProperties::new(7, 20.98132045896099, 35.03636178344082, 9.61581, 4.4750000000000005, 22.985000000000003, 14.77171, vec![4, 117])], &[]),
+                (BooleanOp::Or, &[PlineProperties::new(8, 20.98131942961845, 35.036361783477176, 9.61581, 4.4750000000000005, 22.985000000000003, 14.77171, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 1.2667686977251869, 3.989822670046036, 12.68896, 9.489459999999998, 13.95896, 10.75946, vec![4, 117])], &[]),
-                (BooleanOp::Not, &[PlineProperties::new(5, -13.113277803438049, 24.640653856533426, 13.015577051997061, 4.4750000000000005, 22.985000000000003, 10.679550044390112, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(5, -13.113277803438049, 24.640653856533426, 13.015577051997061, 4.4750000000000005, 22.985000000000003, 10.679550044390112, vec![4, 117]), PlineProperties::new(4, 6.601273957797755, 14.384524182993642, 9.61581, 9.569614508541475, 13.632342948002938, 14.77171, vec![4, 117])], &[])
+                (BooleanOp::Not, &[PlineProperties::new(4, -13.113276774076642, 24.639647442639315, 13.015577051997061, 4.4750000000000005, 22.985000000000003, 10.679305491458523, vec![4, 117])], &[]),
+                (BooleanOp::Xor, &[PlineProperties::new(4, -13.113276774076642, 24.639647442639315, 13.015577051997061, 4.4750000000000005, 22.985000000000003, 10.679305491458523, vec![4, 117]), PlineProperties::new(4, 6.601273957797755, 14.384524182993642, 9.61581, 9.569614508541475, 13.632342948002938, 14.77171, vec![4, 117])], &[])
             ]
         }
         overlapping_pill_shaped_ends_reported11 {
@@ -736,10 +736,10 @@ mod test_specific {
             )
             =>
             [
-                (BooleanOp::Or, &[PlineProperties::new(7, 11.01415237823448, 19.340033655873075, 9.014999999999999, 9.48946, 13.95896, 17.175, vec![4, 117])], &[]),
+                (BooleanOp::Or, &[PlineProperties::new(8, 11.01415222331712, 19.340033655892025, 9.014999999999999, 9.48946, 13.95896, 17.175, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 1.2667686977361845, 3.9898226700525523, 9.61581, 13.501710000000001, 10.88581, 14.77171, vec![4, 117])], &[]),
-                (BooleanOp::Not, &[PlineProperties::new(5, -3.146109529571715, 8.944325866216621, 9.014999999999999, 13.982702893779793, 10.866851241503909, 17.175, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(5, -3.146109529571715, 8.944325866216621, 9.014999999999999, 13.982702893779793, 10.866851241503909, 17.175, vec![4, 117]), PlineProperties::new(4, 6.601274150926551, 14.384733372719804, 9.63476875849609, 9.48946, 13.95896, 14.29033043145719, vec![4, 117])], &[])
+                (BooleanOp::Not, &[PlineProperties::new(4, -3.1461093746594884, 8.943528779260074, 9.014999999999999, 13.98308956854281, 10.866851241503909, 17.175, vec![4, 117])], &[]),
+                (BooleanOp::Xor, &[PlineProperties::new(4, -3.1461093746594884, 8.943528779260074, 9.014999999999999, 13.98308956854281, 10.866851241503909, 17.175, vec![4, 117]), PlineProperties::new(4, 6.601274150926551, 14.384733372719804, 9.63476875849609, 9.48946, 13.95896, 14.29033043145719, vec![4, 117])], &[])
             ]
         }
         overlapping_pill_shaped_ends_reported12 {
@@ -751,10 +751,10 @@ mod test_specific {
             )
             =>
             [
-                (BooleanOp::Or, &[PlineProperties::new(7, 11.386329323206176, 19.926138990954883, 19.175009999999997, 14.12651, 25.84313, 20.93579, vec![4, 117])], &[]),
+                (BooleanOp::Or, &[PlineProperties::new(8, 11.386328875759965, 19.926138990978565, 19.175009999999997, 14.12651, 25.84313, 20.93579, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 1.2667686977281605, 3.989822670050854, 20.12689, 17.6835, 21.396890000000003, 18.953500000000002, vec![4, 117])], &[]),
-                (BooleanOp::Not, &[PlineProperties::new(5, -7.231334499089066, 15.377751015048462, 20.36520878080491, 14.12651, 25.84313, 18.81435180279787, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(5, -7.231334499089066, 15.377751015048462, 20.36520878080491, 14.12651, 25.84313, 18.81435180279787, vec![4, 117]), PlineProperties::new(4, 2.888226126388971, 8.53731710873184, 19.175009999999997, 17.82292741395008, 21.158571219195093, 20.93579, vec![4, 117])], &[])
+                (BooleanOp::Not, &[PlineProperties::new(4, -7.23133405163338, 15.376857477868073, 20.36520878080491, 14.12651, 25.84313, 18.81407258604992, vec![4, 117])], &[]),
+                (BooleanOp::Xor, &[PlineProperties::new(4, -7.23133405163338, 15.376857477868073, 20.36520878080491, 14.12651, 25.84313, 18.81407258604992, vec![4, 117]), PlineProperties::new(4, 2.888226126388971, 8.53731710873184, 19.175009999999997, 17.82292741395008, 21.158571219195093, 20.93579, vec![4, 117])], &[])
             ]
         }
         overlapping_pill_shaped_ends_reported13 {
@@ -766,10 +766,10 @@ mod test_specific {
             )
             =>
             [
-                (BooleanOp::Or, &[PlineProperties::new(7, 48.86968507434945, 37.29217971282889, 20.97207, 12.500000000000002, 31.47, 25.660000000000025, vec![4, 117])], &[]),
+                (BooleanOp::Or, &[PlineProperties::new(8, 48.86968424589777, 37.29217971287459, 20.97207, 12.500000000000002, 31.47, 25.660000000000025, vec![4, 117])], &[]),
                 (BooleanOp::And, &[PlineProperties::new(3, 7.068583470538498, 9.424777960754085, 27.13345, 17.8462, 30.13345, 20.8462, vec![4, 117])], &[]),
-                (BooleanOp::Not, &[PlineProperties::new(5, -16.53221047179636, 20.446251608592654, 27.178236249782003, 12.500000000000002, 31.47, 19.710003437554498, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(5, -16.53221047179636, 20.446251608592654, 27.178236249782003, 12.500000000000002, 31.47, 19.710003437554498, vec![4, 117]), PlineProperties::new(4, 25.268891132014584, 26.268806598426877, 20.97207, 18.983318011926176, 30.088663750217997, 25.660000000000025, vec![4, 117])], &[])
+                (BooleanOp::Not, &[PlineProperties::new(4, -16.532209643364205, 20.444352142107956, 27.178236249782003, 12.500000000000002, 31.47, 19.709081988073823, vec![4, 117])], &[]),
+                (BooleanOp::Xor, &[PlineProperties::new(4, -16.532209643364205, 20.444352142107956, 27.178236249782003, 12.500000000000002, 31.47, 19.709081988073823, vec![4, 117]), PlineProperties::new(4, 25.268891132014584, 26.268806598426877, 20.97207, 18.983318011926176, 30.088663750217997, 25.660000000000025, vec![4, 117])], &[])
             ]
         }
         parametric_from_point_debug_assert_reported1 {
@@ -808,10 +808,10 @@ mod test_specific {
             )
             =>
             [
-                (BooleanOp::Or, &[PlineProperties::new(9, 19.513229882549645, 32.72452861196257, 61.935, 39.825, 75.14349, 46.49313000000001, vec![4, 117])], &[]),
-                (BooleanOp::And, &[PlineProperties::new(3, 1.2667686977434385, 3.9898226700588975, 68.33421, 39.82501, 69.60421000000001, 41.09500999999999, vec![4, 117])], &[]),
-                (BooleanOp::Not, &[PlineProperties::new(6, -10.119464484796188, 19.925886964359684, 68.96920900769001, 39.82501000984475, 75.14349, 46.49313000000001, vec![4, 117])], &[]),
-                (BooleanOp::Xor, &[PlineProperties::new(6, -10.119464484796188, 19.925886964359684, 68.96920900769001, 39.82501000984475, 75.14349, 46.49313000000001, vec![4, 117]), PlineProperties::new(4, 8.12699670000984, 16.788242670074666, 61.935, 39.825, 68.96921099231, 41.09500999999922, vec![4, 117])], &[])
+                (BooleanOp::Or, &[PlineProperties::new(8, 19.513230082554173, 32.72452867494684, 61.935, 39.825, 75.14349, 46.49313000000001, vec![4, 117])], &[]),
+                (BooleanOp::And, &[PlineProperties::new(2, 1.2667686977437838, 3.98982267005903, 68.33421, 39.82501, 69.60421000000001, 41.095009999999995, vec![4, 117])], &[]),
+                (BooleanOp::Not, &[PlineProperties::new(6, -10.11946468480055, 19.926108674931207, 68.96920900769001, 39.82501000000077, 75.14349, 46.49313000000001, vec![4, 117])], &[]),
+                (BooleanOp::Xor, &[PlineProperties::new(6, -10.11946468480055, 19.926108674931207, 68.96920900769001, 39.82501000000077, 75.14349, 46.49313000000001, vec![4, 117]), PlineProperties::new(4, 8.12699670000984, 16.788242670074666, 61.935, 39.825, 68.96921099231, 41.09500999999922, vec![4, 117])], &[])
             ]
         }
         opposite_direction_arc_arc_endpoints_intersect_bug_reported {
@@ -828,6 +828,399 @@ mod test_specific {
                 (BooleanOp::Not, &[PlineProperties::new(7, 1570.4416233924637, 176.51021724536002, -191.0, -225.631646989571, -153.0, -166.820646988729, vec![4, 117])], &[]),
                 (BooleanOp::Xor, &[PlineProperties::new(7, 1570.4416233924637, 176.51021724536002, -191.0, -225.631646989571, -153.0, -166.820646988729, vec![4, 117]), PlineProperties::new(23, 86517.95712324319, 2759.2667455033516, -618.0, -246.331646989572, 412.0, -156.831646989571, vec![])], &[])
             ]
+        }
+    }
+}
+
+/// Polylines which touch, or almost touch, within the position epsilon.
+mod test_touching {
+    use super::*;
+    use cavalier_contours::pline_closed;
+
+    fn area(pline1: &Polyline, pline2: &Polyline, op: BooleanOp, pos_equal_eps: f64) -> f64 {
+        let result = pline1.boolean_opt(
+            pline2,
+            op,
+            &PlineBooleanOptions {
+                pos_equal_eps,
+                ..Default::default()
+            },
+        );
+        let sum = |plines: &[BooleanResultPline<Polyline>]| -> f64 {
+            plines.iter().map(|p| p.pline.area().abs()).sum()
+        };
+        sum(&result.pos_plines) - sum(&result.neg_plines)
+    }
+
+    /// Checks the areas of all operations given the area of the intersection, for all starts and
+    /// directions of both polylines.
+    fn check(pline1: &Polyline, pline2: &Polyline, and_area: f64, pos_equal_eps: f64) {
+        // a boundary may move by the epsilon
+        check_near(pline1, pline2, and_area, pos_equal_eps, 2.0 * pos_equal_eps);
+    }
+
+    /// Same as `check`, but the boundaries may be up to `distance` from the expected ones.
+    fn check_near(
+        pline1: &Polyline,
+        pline2: &Polyline,
+        and_area: f64,
+        pos_equal_eps: f64,
+        distance: f64,
+    ) {
+        let (area1, area2) = (pline1.area().abs(), pline2.area().abs());
+        let tolerance = 1e-6 + distance * (pline1.path_length() + pline2.path_length());
+        let set1 = ModifiedPlineSet::new(pline1, true, true);
+        let set2 = ModifiedPlineSet::new(pline2, true, true);
+        set1.accept_closure(&mut |pline1, state1| {
+            set2.accept_closure(&mut |pline2, state2| {
+                for (op, expected) in [
+                    (BooleanOp::Or, area1 + area2 - and_area),
+                    (BooleanOp::And, and_area),
+                    (BooleanOp::Not, area1 - and_area),
+                    (BooleanOp::Xor, area1 + area2 - 2.0 * and_area),
+                ] {
+                    let actual = area(&pline1, &pline2, op, pos_equal_eps);
+                    assert!(
+                        (actual - expected).abs() < tolerance,
+                        "{op:?} area {actual}, expected {expected}\neps: {pos_equal_eps}\n\
+                        state1: {state1:?}\nstate2: {state2:?}"
+                    );
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn edge_just_inside_parallel_edge() {
+        // the edge was missed as overlapping and then its midpoint decided about the whole polyline
+        let below = pline_closed![
+            (0.0, 0.0, 0.0),
+            (100.0, 0.0, 0.0),
+            (100.0, 10.0, 0.0),
+            (0.0, 10.0, 0.0)
+        ];
+        for depth in [0.0, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, -1e-7, -1e-6, -1e-5] {
+            let y = 10.0 - depth;
+            let above = pline_closed![
+                (30.0, y, 0.0),
+                (70.0, y, 0.0),
+                (70.0, 20.0, 0.0),
+                (30.0, 20.0, 0.0)
+            ];
+            for eps in [1e-3, 1e-4, 1e-5] {
+                check(&below, &above, 40.0 * f64::max(depth, 0.0), eps);
+            }
+        }
+    }
+
+    #[test]
+    fn short_edge_at_shared_vertex() {
+        // a vertex a few epsilons from a vertex which both polylines share
+        for eps in [1e-3, 1e-4, 1e-5] {
+            for length in [1.1 * eps, 1.6 * eps, 2.5 * eps, 4.0 * eps] {
+                for side in [0.0, 0.3 * length, -0.3 * length] {
+                    let square = pline_closed![
+                        (0.0, 0.0, 0.0),
+                        (length, side, 0.0),
+                        (10.0, 0.0, 0.0),
+                        (10.0, 10.0, 0.0),
+                        (0.0, 10.0, 0.0)
+                    ];
+                    let rectangle = |x1: f64, y1: f64, x2: f64, y2: f64| {
+                        pline_closed![(x1, y1, 0.0), (x2, y1, 0.0), (x2, y2, 0.0), (x1, y2, 0.0)]
+                    };
+                    check(&square, &rectangle(0.0, 0.0, 5.0, 4.0), 20.0, eps);
+                    check(&square, &rectangle(0.0, 0.0, 10.0, 4.0), 40.0, eps);
+                    check(&square, &rectangle(0.0, -4.0, 5.0, 0.0), 0.0, eps);
+                    check(&square, &rectangle(-5.0, 0.0, 0.0, 4.0), 0.0, eps);
+                    check(&square, &rectangle(-5.0, -4.0, 0.0, 0.0), 0.0, eps);
+                    let triangle =
+                        pline_closed![(0.0, 0.0, 0.0), (6.0, -3.0, 0.0), (6.0, 3.0, 0.0)];
+                    check(&square, &triangle, 9.0, eps);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn same_shape_shifted_by_few_epsilons() {
+        // every corner is near a corner of the other polyline
+        let square = [
+            (0.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 10.0, 0.0),
+            (0.0, 10.0, 0.0),
+        ];
+        let circle = [
+            (0.0, 2.0, 0.414_213_562_373_095),
+            (-3.0, -1.0, 0.414_213_562_373_095),
+            (0.0, -4.0, 0.414_213_562_373_095),
+            (3.0, -1.0, 0.414_213_562_373_095),
+        ];
+        // very sharp corners
+        let sliver = [(5.0, 5.0, 0.0), (-2.0, 0.0, 0.0), (-5.0, -3.0, 0.0)];
+        let sliver_with_arcs = [
+            (-1.0, -1.0, 0.2),
+            (5.0, 5.0, 0.0),
+            (1.0, -6.0, 0.414_213_562_373_095),
+            (0.0, -5.0, 0.414_213_562_373_095),
+        ];
+        let shifts = [0.0, 0.4, 1.7, 2.9, 4.3, -2.6];
+        for (shape, neighbour) in [
+            (&square[..], Some(10.0)),
+            (&circle, None),
+            (&sliver, None),
+            (&sliver_with_arcs, None),
+        ] {
+            let shifted = |dx: f64, dy: f64| {
+                let mut pline = Polyline::new_closed();
+                for &(x, y, bulge) in shape {
+                    pline.add(x + dx, y + dy, bulge);
+                }
+                pline
+            };
+            let pline = shifted(0.0, 0.0);
+            for eps in [1e-2, 1e-5] {
+                for (x, y) in shifts
+                    .iter()
+                    .flat_map(|x| shifts.map(|y| (x * eps, y * eps)))
+                {
+                    // the expected area is that of shapes which are not shifted
+                    let check_shifted = |x: f64, y: f64, and_area: f64| {
+                        check_near(&pline, &shifted(x, y), and_area, eps, 5.0 * eps);
+                    };
+                    check_shifted(x, y, pline.area().abs());
+                    if let Some(width) = neighbour {
+                        check_shifted(width + x, y, 0.0);
+                        check_shifted(width + x, width + y, 0.0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn edge_overlapping_more_edges() {
+        // the bottom edge of the rectangle overlaps two or three edges of the other polyline
+        let rectangle = pline_closed![
+            (0.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 4.0, 0.0),
+            (0.0, 4.0, 0.0)
+        ];
+        let notch = pline_closed![
+            (0.0, 0.0, 0.0),
+            (2.0, 0.0, 0.0),
+            (2.0, 1.0, 0.0),
+            (4.0, 1.0, 0.0),
+            (4.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 4.0, 0.0),
+            (0.0, 4.0, 0.0)
+        ];
+        let tab_and_notch = pline_closed![
+            (0.0, 0.0, 0.0),
+            (2.0, 0.0, 0.0),
+            (2.0, -1.0, 0.0),
+            (4.0, -1.0, 0.0),
+            (4.0, 0.0, 0.0),
+            (7.0, 0.0, 0.0),
+            (7.0, 1.0, 0.0),
+            (8.0, 1.0, 0.0),
+            (8.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 4.0, 0.0),
+            (0.0, 4.0, 0.0)
+        ];
+        for (other, and_area) in [(&notch, 38.0), (&tab_and_notch, 39.0)] {
+            for eps in [1e-3, 1e-5] {
+                check(&rectangle, other, and_area, eps);
+                check(other, &rectangle, and_area, eps);
+            }
+        }
+    }
+
+    #[test]
+    fn edges_few_epsilons_apart() {
+        for (pline1, pline2, and_area, eps) in [
+            // the lines are near-parallel and the contact must not depend on their order;
+            // a slice begins next to an overlap
+            (
+                pline_closed![
+                    (2.0, 1.0, 0.0),
+                    (2.0, 2.0, 0.0),
+                    (1.0, 2.0, 0.0),
+                    (1.0, 1.0, 0.0),
+                    (0.0, 1.0, 0.0),
+                    (0.0, 5.0, 0.0),
+                    (6.0, 5.0, 0.0),
+                    (6.0, 1.0, 0.0)
+                ],
+                pline_closed![
+                    (4.0, -0.008, 0.0),
+                    (2.0028, 0.0, 0.0),
+                    (1.9988, 1.0033, 0.0),
+                    (0.0028, 0.9971, 0.0),
+                    (0.0033, 0.0, 0.0),
+                    (-0.0029, 3.0028, 0.0),
+                    (4.0, 2.9988, 0.0)
+                ],
+                7.002818,
+                0.001,
+            ),
+            (
+                pline_closed![
+                    (6.0, 1.0, 0.0),
+                    (6.0, 2.0, 0.0),
+                    (7.0, 2.0, 0.0),
+                    (7.0, 4.0, 0.0),
+                    (1.0, 4.0, 0.0),
+                    (1.0, 2.0, 0.0),
+                    (5.0, 2.0, 0.0),
+                    (5.0, 1.0, 0.0)
+                ],
+                pline_closed![
+                    (6.0, 1.0, 0.0),
+                    (6.0, 3.0, 0.0),
+                    (2.000007, 3.00005, 0.0),
+                    (2.000007, 1.0, 0.0),
+                    (5.0, 1.000033, 0.0),
+                    (5.0, 2.0, 0.0),
+                    (5.999971, 2.0, 0.0)
+                ],
+                4.000107,
+                1e-05,
+            ),
+        ] {
+            check_near(&pline1, &pline2, and_area, eps, 3.0 * eps);
+            check_near(&pline2, &pline1, and_area, eps, 3.0 * eps);
+        }
+    }
+
+    #[test]
+    fn corner_near_corner_with_large_epsilon() {
+        // the ends of a slice move by more than the tolerance of its validation
+        let square = |x: f64, y: f64| {
+            pline_closed![
+                (x, y, 0.0),
+                (x + 100.0, y, 0.0),
+                (x + 100.0, y + 100.0, 0.0),
+                (x, y + 100.0, 0.0)
+            ]
+        };
+        check_near(
+            &square(0.0, 0.0),
+            &square(99.71, -0.29),
+            0.29 * 99.71,
+            0.1,
+            0.3,
+        );
+    }
+
+    #[test]
+    fn line_much_longer_than_arc_in_f32() {
+        let mut rectangle = Polyline::<f32>::new_closed();
+        for (x, y) in [(-1e4, 0.5), (1e4, 0.5), (1e4, 2.0), (-1e4, 2.0)] {
+            rectangle.add(x, y, 0.0);
+        }
+        let mut circle = Polyline::<f32>::new_closed();
+        circle.add(1.0, 0.0, 1.0);
+        circle.add(-1.0, 0.0, 1.0);
+        let result = rectangle.boolean(&circle, BooleanOp::And);
+        assert_eq!(result.pos_plines.len(), 1);
+        let expected = std::f32::consts::FRAC_PI_3 - 3.0_f32.sqrt() / 4.0;
+        assert!((result.pos_plines[0].pline.area() - expected).abs() < 1e-3);
+    }
+
+    #[test]
+    fn corner_near_edge() {
+        let pline1 = pline_closed![
+            (80.311994, -49.950977, 0.0),
+            (120.146845, -70.883839, 0.0),
+            (128.51999, -54.949899, 0.0),
+            (88.685139, -34.017037, 0.0)
+        ];
+        let pline2 = pline_closed![
+            (60.242662, -49.950438, 0.0),
+            (60.242662, -54.950438, 0.0),
+            (96.381326, -54.950438, 0.0),
+            (96.381326, -49.950438, 0.0)
+        ];
+        for eps in [1e-3, 1e-4, 1e-5] {
+            check(&pline1, &pline2, 56.56537, eps);
+        }
+    }
+
+    #[test]
+    fn arc_ends_touch() {
+        let pline1 = pline_closed![
+            (-32.0, -18.0, 0.2728464374060243),
+            (-29.94, -21.5, 0.0),
+            (2.0, -2.0, 0.0)
+        ];
+        let pline2 = pline_closed![
+            (-32.0, -2.0, 0.0),
+            (-36.0, -22.0, 0.41421420190183766),
+            (-31.999996, -17.999991, 0.0)
+        ];
+        for eps in [1e-3, 1e-4, 1e-5] {
+            check(&pline1, &pline2, 0.0, eps);
+        }
+    }
+
+    #[test]
+    fn arcs_flatter_than_epsilon() {
+        let pline1 = pline_closed![
+            (-3.0, -2.0, 2.3714285714301502e-05),
+            (11.0, -2.0, 0.0),
+            (11.0, 15.0, 0.0),
+            (-3.0, 15.0, 0.0)
+        ];
+        let pline2 = pline_closed![
+            (-19.0, -2.0, 2.411764705882479e-05),
+            (15.0, -2.0, 0.0),
+            (15.0, 13.0, 0.0),
+            (-19.0, 13.0, 0.0)
+        ];
+        for eps in [1e-3, 1e-4, 1e-5] {
+            check(&pline1, &pline2, 210.001549, eps);
+        }
+    }
+
+    #[test]
+    fn circle_tangent_to_square() {
+        // The circle vertex lies on the square edge, rounded coordinates make both cross twice
+        // around it.
+        let round = |v: f64| (v * 1e6).round() / 1e6;
+        for step in 0..90 {
+            let (sin, cos) = (f64::from(step) * 0.0737).sin_cos();
+            let r = f64::from(1 + step % 8);
+            let at = |x: f64, y: f64| {
+                let (x, y) = (x * r, y * r);
+                (
+                    round(x * cos - y * sin + 13.7),
+                    round(x * sin + y * cos - 41.3),
+                )
+            };
+            let polyline = |vertexes: &[((f64, f64), f64)]| {
+                let mut pline = Polyline::new_closed();
+                for &((x, y), bulge) in vertexes {
+                    pline.add(x, y, bulge);
+                }
+                pline
+            };
+            let square = polyline(&[
+                (at(-1.0, -1.0), 0.0),
+                (at(1.0, -1.0), 0.0),
+                (at(1.0, 1.0), 0.0),
+                (at(-1.0, 1.0), 0.0),
+            ]);
+            let inside = polyline(&[(at(-1.0, 0.0), 1.0), (at(1.0, 0.0), 1.0)]);
+            let outside = polyline(&[(at(1.0, 0.0), 1.0), (at(3.0, 0.0), 1.0)]);
+            for eps in [1e-3, 1e-4, 1e-5] {
+                check(&square, &inside, inside.area(), eps);
+                check(&square, &outside, 0.0, eps);
+            }
         }
     }
 }

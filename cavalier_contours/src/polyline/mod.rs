@@ -11,8 +11,10 @@ mod pline_view;
 mod traits;
 
 pub use pline::*;
+pub(crate) use pline_seg::seg_point_order;
 pub use pline_seg::*;
 pub use pline_seg_intersect::*;
+pub(crate) use pline_seg_intersect::{contact_reach, ends_meet, pline_seg_contact};
 pub use pline_types::*;
 pub use pline_vertex::*;
 pub use pline_view::*;
