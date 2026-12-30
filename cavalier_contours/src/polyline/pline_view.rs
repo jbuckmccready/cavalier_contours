@@ -513,7 +513,10 @@ where
 
         // catch if start_point is at end of first segment
         let (start_index, start_point_at_seg_end) = {
-            if !source.is_closed() && start_index >= end_index {
+            let seg_start = source.at(start_index).pos();
+            let ends_ahead_on_segment = start_index == end_index
+                && dist_squared(seg_start, start_point) < dist_squared(seg_start, end_point);
+            if ends_ahead_on_segment || (!source.is_closed() && start_index >= end_index) {
                 // not possible to wrap index forward
                 (start_index, false)
             } else {

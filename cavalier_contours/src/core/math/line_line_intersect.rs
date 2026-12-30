@@ -112,14 +112,23 @@ where
 
     let eps = epsilon;
 
+    // A perpendicular product is a distance scaled by the segment length. Scale the threshold too for
+    // segments shorter than one, or short segments would pass for parallel or collinear at any angle
+    // or distance. The direction of a segment of a few eps says nothing, hence the lower limit.
+    let scaled_eps = |length: T| {
+        let min_length = eps * T::from(10.0).unwrap();
+        eps * num_traits::real::Real::min(num_traits::real::Real::max(length, min_length), T::one())
+    };
+    let seg1_length = v.length();
+    let seg2_length = u.length();
+    let longer_length = num_traits::real::Real::max(seg1_length, seg2_length);
+
     // threshold check here to avoid almost parallel lines resulting in very distant intersection
-    if !v_pdot_u.fuzzy_eq_zero_eps(eps) {
+    if !v_pdot_u.fuzzy_eq_zero_eps(scaled_eps(longer_length)) {
         // segments not parallel or collinear
         let seg1_t = u.perp_dot(w) / v_pdot_u;
         let seg2_t = v.perp_dot(w) / v_pdot_u;
         // Segment lengths scale the parametric values so epsilon is applied at a position scale.
-        let seg1_length = v.length();
-        let seg2_length = u.length();
         if !(seg1_t * seg1_length).fuzzy_in_range_eps(T::zero(), seg1_length, eps)
             || !(seg2_t * seg2_length).fuzzy_in_range_eps(T::zero(), seg2_length, eps)
         {
@@ -133,7 +142,9 @@ where
     let u_pdot_w = u.perp_dot(w);
 
     // threshold check here, we consider almost parallel lines to be parallel
-    if !v_pdot_w.fuzzy_eq_zero_eps(eps) || !u_pdot_w.fuzzy_eq_zero_eps(eps) {
+    if !v_pdot_w.fuzzy_eq_zero_eps(scaled_eps(seg1_length))
+        || !u_pdot_w.fuzzy_eq_zero_eps(scaled_eps(seg2_length))
+    {
         // parallel and not collinear so no intersect
         return NoIntersect;
     }
@@ -158,7 +169,6 @@ where
     if v_is_point {
         // v is point and u is not a point
         let seg2_t = parametric_from_point(u1, u2, v1, eps);
-        let seg2_length = u.length();
         if (seg2_t * seg2_length).fuzzy_in_range_eps(T::zero(), seg2_length, eps) {
             return TrueIntersect {
                 seg1_t: T::zero(),
@@ -172,7 +182,6 @@ where
     if u_is_point {
         // u is point and v is not a point
         let seg1_t = parametric_from_point(v1, v2, u1, eps);
-        let seg1_length = v.length();
         if (seg1_t * seg1_length).fuzzy_in_range_eps(T::zero(), seg1_length, eps) {
             return TrueIntersect {
                 seg1_t,
@@ -195,7 +204,6 @@ where
         std::mem::swap(&mut seg2_t0, &mut seg2_t1);
     }
 
-    let seg2_length = u.length();
     // using threshold check here to make intersect "sticky" to prefer considering it an intersect
     if !(seg2_t0 * seg2_length).fuzzy_lt_eps(seg2_length, eps)
         || !(seg2_t1 * seg2_length).fuzzy_gt_eps(T::zero(), eps)

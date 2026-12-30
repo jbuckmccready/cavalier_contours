@@ -10,6 +10,9 @@ All notable changes to the cavalier_contours crate will be documented in this fi
   zero-length raw span, such as an open channel offset by half its width.
 - Fixed parallel offsets losing the whole loop if an arc between two corners is offset by its radius,
   or if the polyline has a tip of zero angle, such as where an arc is tangent to the next line.
+- Fixed parallel offsets losing loops if the offset is comparable to `pos_equal_eps`, if it is
+  slightly over the radius of an arc, or if the polyline has many short lines in place of an arc. The
+  tolerances are limited to 5 % of the offset distance.
 - Fixed boolean operations returning a wrong result if the polylines touch or nearly touch: an edge
   within `pos_equal_eps` of a parallel edge or of a shallow arc, a corner near an edge, an intersect
   near the end of an arc, or an edge of a few `pos_equal_eps` next to a shared vertex (#84).

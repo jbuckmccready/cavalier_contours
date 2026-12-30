@@ -765,16 +765,24 @@ where
             return id;
         }
 
+        let segment_start = raw_offset.at(segment_index);
+        let distance = dist_from_segment_start(
+            segment_start,
+            raw_offset.at(raw_offset.next_wrapping_index(segment_index)),
+            point,
+            pos_equal_eps,
+        );
         let occurrence_id = OccurrenceId(self.occurrences.len());
         self.occurrences.push(ContactOccurrence {
             node_id,
             raw_segment: segment_index,
-            distance_from_segment_start: dist_from_segment_start(
-                raw_offset.at(segment_index),
-                raw_offset.at(raw_offset.next_wrapping_index(segment_index)),
-                point,
-                pos_equal_eps,
-            ),
+            // Several nodes may lie within the tolerance of the start, where the distance snaps to
+            // zero. Keep their order.
+            distance_from_segment_start: if distance == T::zero() {
+                (point - segment_start.pos()).length()
+            } else {
+                distance
+            },
         });
         self.nodes[node_id.0].occurrences.push(occurrence_id);
         self.dissection_points.push(occurrence_id);
@@ -1315,7 +1323,10 @@ where
         offset,
         options,
     );
-    if topology.dissection_points.is_empty() {
+    // A closed path touched at one point stays whole.
+    let is_whole = topology.dissection_points.is_empty()
+        || (raw_offset_polyline.is_closed() && topology.occurrences.len() == 1);
+    if is_whole {
         if !raw_offset.invalid_segment_indexes.is_empty()
             || !validator.point_is_valid(raw_offset_polyline.at(0).pos(), query_stack)
         {
@@ -2020,6 +2031,103 @@ where
     }
 }
 
+/// Copies the slices one after another into one polyline.
+fn join_slices<P, T, O>(
+    raw_offset_pline: &P,
+    topology: &OffsetSliceSet<T>,
+    route: &[usize],
+    close: bool,
+    pos_equal_eps: T,
+) -> Option<O>
+where
+    P: PlineSource<Num = T> + ?Sized,
+    T: Real,
+    O: PlineCreation<Num = T>,
+{
+    let mut pline = O::empty();
+    for &index in route {
+        pline.extend_remove_repeat(
+            &topology.slices[index].view_data.view(raw_offset_pline),
+            pos_equal_eps,
+        );
+    }
+
+    if close && pline.vertex_count() > 1 {
+        let endpoints_match = pline
+            .at(0)
+            .pos()
+            .fuzzy_eq_eps(pline.last().unwrap().pos(), pos_equal_eps);
+        debug_assert!(
+            endpoints_match,
+            "closed offset topology has mismatched geometric endpoints"
+        );
+        if endpoints_match {
+            pline.remove_last();
+            if pline.vertex_count() > 1 {
+                pline.set_is_closed(true);
+            }
+        }
+    }
+
+    (pline.vertex_count() > 1).then_some(pline)
+}
+
+/// Longest dead end of a route relative to the loops it passes.
+const MAX_DEAD_END_RATIO: f64 = 0.05;
+
+/// Adds the loops which a route that did not close passes, if all the rest is a short dead end, such
+/// as where two segments run within the tolerance of each other. Returns whether it added any.
+fn push_loops_of_route<P, T, O>(
+    raw_offset_pline: &P,
+    topology: &OffsetSliceSet<T>,
+    route: &[usize],
+    pos_equal_eps: T,
+    result: &mut Vec<O>,
+) -> bool
+where
+    P: PlineSource<Num = T> + ?Sized,
+    T: Real,
+    O: PlineCreation<Num = T>,
+{
+    let node_of = |occurrence: Option<OccurrenceId>| {
+        occurrence.map(|occurrence| topology.occurrences[occurrence.0].node_id)
+    };
+    let first_loop = result.len();
+    // Slices since the start of the route which are in no loop yet.
+    let mut pending = Vec::with_capacity(route.len());
+    for &index in route {
+        pending.push(index);
+        let Some(end_node) = node_of(topology.slices[index].end_occurrence) else {
+            continue;
+        };
+        let loop_start = pending
+            .iter()
+            .rposition(|&index| node_of(topology.slices[index].start_occurrence) == Some(end_node));
+        if let Some(loop_start) = loop_start {
+            result.extend(join_slices(
+                raw_offset_pline,
+                topology,
+                &pending[loop_start..],
+                true,
+                pos_equal_eps,
+            ));
+            pending.truncate(loop_start);
+        }
+    }
+
+    let loops_length = result[first_loop..]
+        .iter()
+        .fold(T::zero(), |sum, pline| sum + pline.path_length());
+    let rest_length =
+        join_slices::<P, T, O>(raw_offset_pline, topology, &pending, false, pos_equal_eps)
+            .map_or(T::zero(), |pline| pline.path_length());
+    let rest_is_negligible = rest_length <= loops_length * T::from(MAX_DEAD_END_RATIO).unwrap();
+    if !rest_is_negligible {
+        result.truncate(first_loop);
+    }
+    result.len() > first_loop
+}
+
 /// Routes all validated dissected slices into output components using their contact occurrences.
 ///
 /// A dense table maps each start occurrence to its slice, avoiding a position search. It copies
@@ -2059,12 +2167,13 @@ where
         }
     }
 
+    let mut route = Vec::new();
     for i in 0..topology.slices.len() {
         if visited[i] {
             continue;
         }
 
-        let mut current_pline = O::empty();
+        route.clear();
         let mut current_index = i;
         let initial_occurrence = topology.slices[i].start_occurrence;
         let mut close_component = is_closed
@@ -2074,11 +2183,8 @@ where
         loop {
             debug_assert!(!visited[current_index]);
             visited[current_index] = true;
+            route.push(current_index);
             let current_slice = &topology.slices[current_index];
-            current_pline.extend_remove_repeat(
-                &current_slice.view_data.view(raw_offset_pline),
-                pos_equal_eps,
-            );
 
             match choose_continuation(
                 topology,
@@ -2113,24 +2219,26 @@ where
             }
         }
 
-        if close_component && is_closed && current_pline.vertex_count() > 1 {
-            let endpoints_match = current_pline
-                .at(0)
-                .pos()
-                .fuzzy_eq_eps(current_pline.last().unwrap().pos(), pos_equal_eps);
-            debug_assert!(
-                endpoints_match,
-                "closed offset topology has mismatched geometric endpoints"
+        // The route may have gone past the point where it could close. Then the loops it passed are
+        // the result and the rest is a dead end.
+        let passed_loops = is_closed
+            && !close_component
+            && options.coincident_segment_behavior == CoincidentSegmentBehavior::Preserve
+            && push_loops_of_route(
+                raw_offset_pline,
+                topology,
+                &route,
+                pos_equal_eps,
+                &mut result,
             );
-            if endpoints_match {
-                current_pline.remove_last();
-                if current_pline.vertex_count() > 1 {
-                    current_pline.set_is_closed(true);
-                }
-            }
-        }
-        if current_pline.vertex_count() > 1 {
-            result.push(current_pline);
+        if !passed_loops {
+            result.extend(join_slices(
+                raw_offset_pline,
+                topology,
+                &route,
+                close_component && is_closed,
+                pos_equal_eps,
+            ));
         }
     }
 
@@ -2188,6 +2296,19 @@ where
     }
 }
 
+/// Upper bound of the tolerances as a fraction of the offset distance.
+const OFFSET_EPS_RATIO: f64 = 0.05;
+
+/// Largest tolerance usable for the offset distance. Offset segments nearer to the source than the
+/// tolerance would be taken for intersecting it.
+pub fn max_offset_eps<T>(offset: T) -> T
+where
+    T: Real,
+{
+    let ratio = T::from(OFFSET_EPS_RATIO).unwrap();
+    min_max(offset.abs() * ratio, T::fuzzy_epsilon()).1
+}
+
 /// Builds polyline parallel offsets by creating a raw offset, splitting it into validated
 /// dissected slices, and stitching those slices.
 ///
@@ -2206,6 +2327,16 @@ where
     if offset == T::zero() {
         return vec![O::create_from(polyline)];
     }
+
+    let max_eps = max_offset_eps(offset);
+    let options = &PlineOffsetOptions {
+        aabb_index: options.aabb_index,
+        handle_self_intersects: options.handle_self_intersects,
+        pos_equal_eps: min_max(options.pos_equal_eps, max_eps).0,
+        offset_dist_eps: min_max(options.offset_dist_eps, max_eps).0,
+        touching_loop_behavior: options.touching_loop_behavior,
+        coincident_segment_behavior: options.coincident_segment_behavior,
+    };
 
     // Sanitize repeat positions to prevent unstable/degenerate segments.
     let mut result = if let Some(cleaned) = polyline.remove_repeat_pos(options.pos_equal_eps) {

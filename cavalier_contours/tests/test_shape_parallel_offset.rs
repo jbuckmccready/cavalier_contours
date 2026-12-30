@@ -186,4 +186,99 @@ mod test_whole_loop_lost {
             check(&tab, -offset, expected);
         }
     }
+
+    #[test]
+    fn offset_comparable_to_epsilon() {
+        let l_shape = pline_closed![
+            (0.0, 0.0, 0.0),
+            (10.0, 0.0, 0.0),
+            (10.0, 4.0, 0.0),
+            (6.0, 4.0, 0.0),
+            (6.0, 9.0, 0.0),
+            (0.0, 9.0, 0.0)
+        ];
+        for offset in [1e-3, 2e-3, 5e-3] {
+            let square = offset * offset;
+            check(&l_shape, offset, 70.0 - 38.0 * offset + 3.0 * square);
+            let corners = (5.0 * PI / 4.0 - 1.0) * square;
+            check(&l_shape, -offset, 70.0 + 38.0 * offset + corners);
+        }
+    }
+
+    #[test]
+    fn arc_offset_slightly_over_its_radius() {
+        // half circle cut out of the end of a rectangle
+        let notched = pline_closed![
+            (0.0, 0.0, 0.0),
+            (8.0, 0.0, 0.0),
+            (8.0, 2.0, 0.0),
+            (0.0, 2.0, -1.0)
+        ];
+        for excess in [1e-4_f64, 1e-3, 1e-2] {
+            let offset = 1.0 + excess;
+            // the rounds of the tips meet this far before the edge
+            let height = (offset * offset - 1.0).sqrt();
+            let rounds = (PI + f64::atan2(1.0, height)) * offset * offset + height;
+            let expected = 16.0 + 18.0 * offset + rounds;
+            check(&notched, -offset, expected);
+        }
+    }
+
+    #[test]
+    fn tips_turned_over_half_circle() {
+        // By rounding of the vertexes the round of the tip sweeps a bit more than a half circle.
+        let notched = pline_closed![
+            (0.0, 0.0, -1.0),
+            (1.00063, -1.73169, 0.0),
+            (7.49582, 2.01831, 0.0),
+            (6.49582, 3.75036, 0.0)
+        ];
+        check(&notched, -1.001, 36.7399);
+        // The arcs cross next to the vertex (6, -2) and bend apart.
+        let crossed = pline_closed![(5.0, -2.0, -0.2), (6.0, -2.0, -0.2), (4.0, 0.0, 0.414_214)];
+        check(&crossed, -2.0, 26.4951);
+    }
+
+    #[test]
+    fn short_segments_with_small_turns() {
+        // rounded corner made of short lines
+        for count in [16_u32, 40, 100, 200] {
+            let radius = 1.0;
+            let mut input = pline_closed![(0.0, 0.0, 0.0), (10.0, 0.0, 0.0)];
+            for i in 0..=count {
+                let (sin, cos) = (PI / 2.0 * f64::from(i) / f64::from(count)).sin_cos();
+                input.add(9.0 + radius * cos, 9.0 + radius * sin, 0.0);
+            }
+            input.add(0.0, 10.0, 0.0);
+            let turn = PI / 2.0 / f64::from(count);
+            for offset in [0.5, 0.9] {
+                let inner = radius - offset;
+                let rounded = f64::from(count) * inner * inner * turn.sin() / 2.0;
+                let side = 10.0 - 2.0 * offset;
+                check(&input, offset, side * side - inner * inner + rounded);
+            }
+        }
+    }
+
+    #[test]
+    fn single_contact_with_dual_offset() {
+        let input = pline_closed![
+            (-3.0, -4.0, -0.414_213_562_373_095),
+            (5.0, 2.0, 0.414_213_562_373_095),
+            (-4.0, -4.0, 0.0)
+        ];
+        for eps in [1e-3, 1e-4, 1e-5] {
+            let options = |handle_self_intersects| PlineOffsetOptions {
+                handle_self_intersects,
+                pos_equal_eps: eps,
+                offset_dist_eps: eps,
+                ..Default::default()
+            };
+            let expected: Vec<Polyline> = input.parallel_offset_opt(-0.5, &options(false));
+            let result: Vec<Polyline> = input.parallel_offset_opt(-0.5, &options(true));
+            assert_eq!(expected.len(), 1);
+            assert_eq!(result.len(), 1);
+            assert!((result[0].area() - expected[0].area()).abs() < 1e-6);
+        }
+    }
 }

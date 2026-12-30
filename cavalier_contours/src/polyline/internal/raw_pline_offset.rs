@@ -247,7 +247,11 @@ struct JoinBoundary<T> {
     /// Parametric position of `next_start` on the next segment, where 0 is the start and 1 is the
     /// end.
     next_param: T,
-    /// Bulge of the connector from `current_end` to `next_start`.
+    /// Vertex between `current_end` and `next_start` of a connector that sweeps more than a half
+    /// circle, which one arc segment cannot hold.
+    connector_mid: Option<Vector2<T>>,
+    /// Bulge of the connector from `current_end` to `next_start`, or of each of its two arcs if
+    /// there is a `connector_mid`.
     connector_bulge: T,
 }
 
@@ -297,23 +301,17 @@ where
         }
     }
 
+    /// Bulge magnitude of the arc of at most a half circle between two unit directions from its
+    /// center.
     #[inline]
-    fn arc_connection_boundary(
-        &self,
-        class: JoinClass,
-        current_end: Vector2<T>,
-        next_start: Vector2<T>,
-        shared_source_vertex: Vector2<T>,
-    ) -> JoinBoundary<T> {
-        let current_direction = (current_end - shared_source_vertex).normalize();
-        let next_direction = (next_start - shared_source_vertex).normalize();
-        let mut cos_sweep = current_direction.dot(next_direction);
+    fn bulge_between(start_direction: Vector2<T>, end_direction: Vector2<T>) -> T {
+        let mut cos_sweep = start_direction.dot(end_direction);
         if cos_sweep < -T::one() {
             cos_sweep = -T::one();
         } else if cos_sweep > T::one() {
             cos_sweep = T::one();
         }
-        let mut sin_sweep = current_direction.perp_dot(next_direction).abs();
+        let mut sin_sweep = start_direction.perp_dot(end_direction).abs();
         if sin_sweep > T::one() {
             sin_sweep = T::one();
         }
@@ -322,11 +320,46 @@ where
         // avoids subtracting cos_sweep from one when they are nearly equal. For larger sweeps,
         // the second avoids the first form's numerator and denominator both approaching zero as
         // the sweep approaches a half circle.
-        let connector_bulge_magnitude = if cos_sweep >= T::zero() {
+        if cos_sweep >= T::zero() {
             sin_sweep / (T::one() + cos_sweep + (T::two() * (T::one() + cos_sweep)).sqrt())
         } else {
             (T::one() - cos_sweep) / (sin_sweep + (T::two() * (T::one() - cos_sweep)).sqrt())
+        }
+    }
+
+    #[inline]
+    fn arc_connection_boundary(
+        &self,
+        class: JoinClass,
+        current_end: Vector2<T>,
+        next_start: Vector2<T>,
+        shared_source_vertex: Vector2<T>,
+        turns_inward: bool,
+    ) -> JoinBoundary<T> {
+        let current_direction = (current_end - shared_source_vertex).normalize();
+        let next_direction = (next_start - shared_source_vertex).normalize();
+
+        // A tip that turns slightly the other way sweeps more than a half circle.
+        let excess = current_direction.perp_dot(next_direction).abs() * self.offset.abs();
+        let connector_mid = if class == JoinClass::ReversalRound
+            && turns_inward
+            && excess > self.pos_equal_eps * T::from(0.5).unwrap()
+        {
+            let to_mid = (next_direction - current_direction).normalize().perp();
+            let to_mid = if self.connector_is_clockwise {
+                to_mid
+            } else {
+                -to_mid
+            };
+            Some((
+                shared_source_vertex + to_mid.scale(self.offset.abs()),
+                to_mid,
+            ))
+        } else {
+            None
         };
+        let arc_end_direction = connector_mid.map_or(next_direction, |(_, to_mid)| to_mid);
+        let connector_bulge_magnitude = Self::bulge_between(current_direction, arc_end_direction);
         let connector_bulge = if self.connector_is_clockwise {
             -connector_bulge_magnitude
         } else {
@@ -338,6 +371,7 @@ where
             current_param: T::one(),
             next_start,
             next_param: T::zero(),
+            connector_mid: connector_mid.map(|(point, _)| point),
             connector_bulge,
         }
     }
@@ -354,6 +388,7 @@ where
             current_param: T::one(),
             next_start,
             next_param: T::zero(),
+            connector_mid: None,
             connector_bulge: T::zero(),
         }
     }
@@ -409,6 +444,7 @@ where
                     current.end(),
                     next.start(),
                     shared_source_vertex,
+                    self.offset * turn > T::zero(),
                 ))
             } else {
                 // Invalid degenerate gap: same-direction collinear tangents leave a gap.
@@ -428,8 +464,45 @@ where
                 current.end(),
                 next.start(),
                 shared_source_vertex,
+                false,
             ))
         }
+    }
+
+    /// Cap for an inner join without an intersection where the source segments cross at the tip by
+    /// much less than the offset and then bend apart. That is an outer tip.
+    fn crossed_tip_cap(
+        &self,
+        current: &RawOffsetSeg<T>,
+        next: &RawOffsetSeg<T>,
+        shared_source_vertex: Vector2<T>,
+    ) -> Option<JoinBoundary<T>> {
+        let curvature = |segment: &RawOffsetSeg<T>| match segment {
+            RawOffsetSeg::Arc(arc) => {
+                arc.sweep.signum() / (shared_source_vertex - arc.center).length()
+            }
+            // Bent to the offset side with a radius below the offset, the least it can be.
+            RawOffsetSeg::Collapsed(_) => T::one() / self.offset,
+            RawOffsetSeg::Line(_) => T::zero(),
+        };
+        // How fast the segments bend apart, positive if away from the offset side.
+        let bend = (curvature(current) + curvature(next)) * self.offset.signum();
+        let to_current = (current.end() - shared_source_vertex).normalize();
+        let to_next = (next.start() - shared_source_vertex).normalize();
+        let angle = to_current.perp_dot(to_next);
+        let max_crossing = self.offset.abs() * T::from(0.01).unwrap();
+        let is_crossed_tip = to_current.dot(to_next) < T::zero()
+            && bend > T::zero()
+            && angle * angle <= T::two() * bend * max_crossing;
+        is_crossed_tip.then(|| {
+            self.arc_connection_boundary(
+                JoinClass::ReversalRound,
+                current.end(),
+                next.start(),
+                shared_source_vertex,
+                true,
+            )
+        })
     }
 
     fn analyze_join(&self, current_index: usize, next_index: usize) -> JoinBoundary<T> {
@@ -453,15 +526,19 @@ where
 
         // Collapsed arcs have no support circle from which to obtain a trim point.
         if current.is_collapsed() || next.is_collapsed() {
-            return Self::line_connection_boundary(
-                JoinClass::InvalidInnerGap,
-                current.end(),
-                next.start(),
-            );
+            return self
+                .crossed_tip_cap(current, next, shared_source_vertex)
+                .unwrap_or_else(|| {
+                    Self::line_connection_boundary(
+                        JoinClass::InvalidInnerGap,
+                        current.end(),
+                        next.start(),
+                    )
+                });
         }
 
         // Intersect the finite offset primitives to trim the inner join.
-        match (current, next) {
+        let boundary = match (current, next) {
             (RawOffsetSeg::Line(current_line), RawOffsetSeg::Line(next_line)) => {
                 self.line_line_join(current_line, next_line)
             }
@@ -477,7 +554,13 @@ where
             (RawOffsetSeg::Collapsed(_), _) | (_, RawOffsetSeg::Collapsed(_)) => {
                 unreachable!("collapsed joins return before intersection solving")
             }
+        };
+        if boundary.class == JoinClass::InvalidInnerGap
+            && let Some(cap) = self.crossed_tip_cap(current, next, shared_source_vertex)
+        {
+            return cap;
         }
+        boundary
     }
 
     fn line_line_join(
@@ -485,6 +568,26 @@ where
         current: &RawOffsetLine<T>,
         next: &RawOffsetLine<T>,
     ) -> JoinBoundary<T> {
+        // Short lines with a small turn run within the tolerance of each other, but they still have
+        // an intersect. Points taken elsewhere on them would add up along a row of such lines.
+        let current_vector = current.end - current.start;
+        let next_vector = next.end - next.start;
+        let cross = current_vector.perp_dot(next_vector);
+        let min_cross = T::from(1e-6).unwrap() * current_vector.length() * next_vector.length();
+        if cross.abs() > min_cross {
+            let between = next.start - current.start;
+            let current_param = between.perp_dot(next_vector) / cross;
+            let next_param = between.perp_dot(current_vector) / cross;
+            let is_on_segment = |param: T| T::zero() <= param && param <= T::one();
+            if is_on_segment(current_param) && is_on_segment(next_param) {
+                return Self::trimmed_boundary(
+                    point_from_parametric(current.start, current.end, current_param),
+                    current_param,
+                    next_param,
+                );
+            }
+        }
+
         match line_line_intr(
             current.start,
             current.end,
@@ -549,6 +652,7 @@ where
             current_param,
             next_start: point,
             next_param,
+            connector_mid: None,
             connector_bulge: T::zero(),
         }
     }
@@ -828,6 +932,9 @@ where
                 .pos()
                 .fuzzy_eq_eps(boundary.current_end, self.pos_equal_eps)
         );
+        if let Some(mid) = boundary.connector_mid {
+            self.emit_segment(mid, boundary.connector_bulge, false);
+        }
         self.emit_segment(
             boundary.next_start,
             boundary.connector_bulge,
@@ -907,6 +1014,9 @@ where
                 closing_boundary.current_end,
                 closing_boundary.current_param,
             );
+            if let Some(mid) = closing_boundary.connector_mid {
+                self.emit_segment(mid, closing_boundary.connector_bulge, false);
+            }
             (
                 closing_boundary.connector_bulge,
                 closing_boundary.connector_is_invalid(),
@@ -1129,6 +1239,7 @@ mod tests {
                     Vector2::new(1.0, 0.0),
                     next,
                     Vector2::zero(),
+                    false,
                 );
                 let expected = (sweep / 4.0).tan().copysign(-offset);
                 assert!(
